@@ -7,6 +7,8 @@ list means the document is valid. Issues carry a severity (``error`` or
 The semantic layer enforces rules the JSON Schema cannot express cleanly:
   * units are SI-canonical (``s``, ``Hz``, ``dimensionless``);
   * ``$n`` qubit references stay within ``device.num_qubits``;
+  * ``native_gates`` type names are unique, each qubit has at most one type, and
+    pair types name declared types;
   * confusion-matrix rows sum to ~1;
   * ``err_minus``/``err_plus`` are paired;
   * ``std_error`` never appears alongside ``err_minus``/``err_plus``.
@@ -127,6 +129,10 @@ def _semantic_issues(data: dict[str, Any]) -> list[ValidationIssue]:
                 )
             )
 
+    # native_gates: unique types, one type per qubit, pair types name declared types.
+    for path, message in _native_gate_issues(data):
+        issues.append(ValidationIssue("error", path, message))
+
     # Confusion-matrix rows sum to ~1.
     for path, matrix in _iter_confusion_matrices(data):
         for i, row in enumerate(matrix):
@@ -231,6 +237,43 @@ def _iter_qubit_refs(data: dict[str, Any]):
                 if isinstance(entry, dict):
                     for j, ref in enumerate(entry.get("qubits", []) or []):
                         yield f"{section}/{i}/qubits/{j}", ref
+
+    native = data.get("native_gates")
+    if isinstance(native, dict):
+        for i, qtype in enumerate(native.get("qubit_types", []) or []):
+            if isinstance(qtype, dict):
+                for j, ref in enumerate(qtype.get("qubits", []) or []):
+                    yield f"native_gates/qubit_types/{i}/qubits/{j}", ref
+
+
+def _native_gate_issues(data: dict[str, Any]):
+    """Yield (path, message) for native_gates rules the schema cannot express."""
+    native = data.get("native_gates")
+    if not isinstance(native, dict):
+        return
+    declared: set[str] = set()
+    owner: dict[str, str] = {}
+    for i, qtype in enumerate(native.get("qubit_types", []) or []):
+        if not isinstance(qtype, dict):
+            continue
+        name = qtype.get("type")
+        if name in declared:
+            yield f"native_gates/qubit_types/{i}/type", f"duplicate qubit type {name!r}"
+        declared.add(name)
+        for j, ref in enumerate(qtype.get("qubits", []) or []):
+            if ref in owner:
+                yield (
+                    f"native_gates/qubit_types/{i}/qubits/{j}",
+                    f"qubit {ref} already belongs to type {owner[ref]!r}",
+                )
+            else:
+                owner[ref] = name
+    for i, ptype in enumerate(native.get("pair_types", []) or []):
+        if not isinstance(ptype, dict):
+            continue
+        for j, name in enumerate(ptype.get("types", []) or []):
+            if name not in declared:
+                yield f"native_gates/pair_types/{i}/types/{j}", f"unknown qubit type {name!r}"
 
 
 def _iter_confusion_matrices(data: dict[str, Any]):

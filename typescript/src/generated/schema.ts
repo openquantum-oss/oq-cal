@@ -39,6 +39,7 @@ export interface OqCalDeviceCalibrationDocument {
     [k: string]: QubitProperties;
   };
   gates?: GateEntry[];
+  native_gates?: NativeGates;
   defcals?: Defcal[];
   /**
    * Verbatim source payloads keyed by source name. Conversion into oq-cal is never lossy.
@@ -199,6 +200,46 @@ export interface GateEntry {
   error?: Datum;
   duration?: Datum;
   benchmarks?: Benchmark[];
+  [k: string]: unknown;
+}
+/**
+ * Native gate set: single-qubit gates per qubit type, two-qubit gates per pair of qubit types.
+ */
+export interface NativeGates {
+  qubit_types: QubitType[];
+  pair_types?: PairType[];
+  [k: string]: unknown;
+}
+/**
+ * A group of qubits that support the same native single-qubit gates.
+ */
+export interface QubitType {
+  type: string;
+  qubits: QubitRef[];
+  gates: NativeGate[];
+  [k: string]: unknown;
+}
+/**
+ * A gate the device offers natively, with its nominal duration.
+ */
+export interface NativeGate {
+  /**
+   * stdgates vocabulary where possible (x, sx, rz, cz, ...); native names allowed otherwise.
+   */
+  name: string;
+  duration?: Datum;
+  [k: string]: unknown;
+}
+/**
+ * Native two-qubit gates for coupling_map pairs whose qubits have these two types (order does not matter).
+ */
+export interface PairType {
+  /**
+   * @minItems 2
+   * @maxItems 2
+   */
+  types: [string, string];
+  gates: NativeGate[];
   [k: string]: unknown;
 }
 /**

@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- New optional `native_gates` section: the device's native gate set, with nominal durations, declared per qubit type (single-qubit gates) and per pair of qubit types (two-qubit gates). It states what the device can run, separately from the measured values in `gates`. Validation checks unique type names, at most one type per qubit, and that pair types name declared types.
+
 ## 0.1.1
 
 - Rigetti import no longer counts pulse-frame component ids toward `device.num_qubits`. Cepheus stays at 108.

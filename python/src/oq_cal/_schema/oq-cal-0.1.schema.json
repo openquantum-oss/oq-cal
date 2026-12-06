@@ -20,6 +20,7 @@
       "type": "array",
       "items": { "$ref": "#/$defs/gateEntry" }
     },
+    "native_gates": { "$ref": "#/$defs/nativeGates" },
     "defcals": {
       "type": "array",
       "items": { "$ref": "#/$defs/defcal" }
@@ -267,6 +268,70 @@
         "benchmarks": {
           "type": "array",
           "items": { "$ref": "#/$defs/benchmark" }
+        }
+      },
+      "additionalProperties": true
+    },
+    "nativeGate": {
+      "type": "object",
+      "description": "A gate the device offers natively, with its nominal duration.",
+      "required": ["name"],
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "stdgates vocabulary where possible (x, sx, rz, cz, ...); native names allowed otherwise."
+        },
+        "duration": { "$ref": "#/$defs/datum" }
+      },
+      "additionalProperties": true
+    },
+    "qubitType": {
+      "type": "object",
+      "description": "A group of qubits that support the same native single-qubit gates.",
+      "required": ["type", "qubits", "gates"],
+      "properties": {
+        "type": { "type": "string" },
+        "qubits": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/qubitRef" }
+        },
+        "gates": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/nativeGate" }
+        }
+      },
+      "additionalProperties": true
+    },
+    "pairType": {
+      "type": "object",
+      "description": "Native two-qubit gates for coupling_map pairs whose qubits have these two types (order does not matter).",
+      "required": ["types", "gates"],
+      "properties": {
+        "types": {
+          "type": "array",
+          "items": { "type": "string" },
+          "minItems": 2,
+          "maxItems": 2
+        },
+        "gates": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/nativeGate" }
+        }
+      },
+      "additionalProperties": true
+    },
+    "nativeGates": {
+      "type": "object",
+      "description": "Native gate set: single-qubit gates per qubit type, two-qubit gates per pair of qubit types.",
+      "required": ["qubit_types"],
+      "properties": {
+        "qubit_types": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/qubitType" }
+        },
+        "pair_types": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/pairType" }
         }
       },
       "additionalProperties": true

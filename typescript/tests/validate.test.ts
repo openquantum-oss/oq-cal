@@ -120,6 +120,71 @@ describe("semantic checks", () => {
     expect(errors(validate(data))).toEqual([]);
   });
 
+  const nativeDoc = (nativeGates: unknown) => ({
+    ...base,
+    device: { id: "x", num_qubits: 4 },
+    native_gates: nativeGates,
+  });
+
+  it("native_gates with a single type is valid", () => {
+    const data = nativeDoc({
+      qubit_types: [{ type: "t", qubits: ["$0", "$1"], gates: [{ name: "x" }, { name: "rz" }] }],
+    });
+    expect(validate(data)).toEqual([]);
+  });
+
+  it("native_gates duplicate type is an error", () => {
+    const data = nativeDoc({
+      qubit_types: [
+        { type: "t", qubits: ["$0"], gates: [{ name: "x" }] },
+        { type: "t", qubits: ["$1"], gates: [{ name: "x" }] },
+      ],
+    });
+    const errs = errors(validate(data));
+    expect(errs.map((e) => e.path)).toEqual(["native_gates/qubit_types/1/type"]);
+    expect(errs[0]!.code).toBe("native_gates_duplicate_type");
+    expect(errs[0]!.message).toBe("duplicate qubit type 't'");
+  });
+
+  it("native_gates qubit in two types is an error", () => {
+    const data = nativeDoc({
+      qubit_types: [
+        { type: "a", qubits: ["$0", "$1"], gates: [{ name: "x" }] },
+        { type: "b", qubits: ["$1"], gates: [{ name: "x" }] },
+      ],
+    });
+    const errs = errors(validate(data));
+    expect(errs.map((e) => e.path)).toEqual(["native_gates/qubit_types/1/qubits/0"]);
+    expect(errs[0]!.code).toBe("native_gates_qubit_in_two_types");
+    expect(errs[0]!.message).toBe("qubit $1 already belongs to type 'a'");
+  });
+
+  it("native_gates pair type naming an unknown type is an error", () => {
+    const data = nativeDoc({
+      qubit_types: [{ type: "a", qubits: ["$0"], gates: [{ name: "x" }] }],
+      pair_types: [{ types: ["a", "b"], gates: [{ name: "cz" }] }],
+    });
+    const errs = errors(validate(data));
+    expect(errs.map((e) => e.path)).toEqual(["native_gates/pair_types/0/types/1"]);
+    expect(errs[0]!.code).toBe("native_gates_unknown_type");
+    expect(errs[0]!.message).toBe("unknown qubit type 'b'");
+  });
+
+  it("native_gates qubit ref out of range", () => {
+    const data = nativeDoc({ qubit_types: [{ type: "a", qubits: ["$9"], gates: [{ name: "x" }] }] });
+    const errs = errors(validate(data));
+    expect(
+      errs.some((e) => e.path === "native_gates/qubit_types/0/qubits/0" && e.code === "qubit_ref_out_of_range"),
+    ).toBe(true);
+  });
+
+  it("native_gates duration must be SI", () => {
+    const data = nativeDoc({
+      qubit_types: [{ type: "a", qubits: ["$0"], gates: [{ name: "x", duration: { value: 40, unit: "ns" } }] }],
+    });
+    expect(errors(validate(data)).length).toBeGreaterThan(0);
+  });
+
   it("accepts a parsed document object and a JSON string alike", () => {
     const data = {
       ...base,

@@ -193,6 +193,35 @@ class GateEntry(_Model):
     benchmarks: Optional[list[Benchmark]] = None
 
 
+class NativeGate(_Model):
+    """A gate the device offers natively, with its nominal duration."""
+
+    name: str
+    duration: Optional[Datum] = None
+
+
+class QubitType(_Model):
+    """A group of qubits that support the same native single-qubit gates."""
+
+    type: str
+    qubits: list[str]
+    gates: list[NativeGate]
+
+
+class PairType(_Model):
+    """Native two-qubit gates for pairs whose qubits have these two types."""
+
+    types: list[str] = Field(min_length=2, max_length=2)
+    gates: list[NativeGate]
+
+
+class NativeGates(_Model):
+    """Native gate set: per qubit type, and per pair of qubit types."""
+
+    qubit_types: list[QubitType]
+    pair_types: Optional[list[PairType]] = None
+
+
 class Defcal(_Model):
     """Per-gate pulse and control parameters, named after OpenQASM defcal."""
 
@@ -215,6 +244,7 @@ class OqCalDocument(_Model):
     aggregates: Optional[Aggregates] = None
     qubits: Optional[dict[str, QubitProperties]] = None
     gates: Optional[list[GateEntry]] = None
+    native_gates: Optional[NativeGates] = None
     defcals: Optional[list[Defcal]] = None
     extensions: Optional[dict[str, Any]] = None
 

@@ -139,6 +139,10 @@ function semanticIssues(data: Record<string, unknown>): ValidationIssue[] {
     }
   }
 
+  for (const [path, code, message] of iterNativeGateIssues(data)) {
+    issues.push({ severity: "error", path, code, message });
+  }
+
   for (const [path, matrix] of iterConfusionMatrices(data)) {
     matrix.forEach((row, i) => {
       let total = 0;
@@ -286,6 +290,61 @@ function* iterQubitRefs(data: Record<string, unknown>): Generator<[string, strin
             yield [`${section}/${i}/qubits/${j}`, String(qs[j])];
           }
         }
+      }
+    }
+  }
+
+  const native = data.native_gates;
+  if (isObject(native) && Array.isArray(native.qubit_types)) {
+    for (let i = 0; i < native.qubit_types.length; i++) {
+      const qtype = native.qubit_types[i];
+      if (isObject(qtype) && Array.isArray(qtype.qubits)) {
+        for (let j = 0; j < qtype.qubits.length; j++) {
+          yield [`native_gates/qubit_types/${i}/qubits/${j}`, String(qtype.qubits[j])];
+        }
+      }
+    }
+  }
+}
+
+function* iterNativeGateIssues(
+  data: Record<string, unknown>,
+): Generator<[string, string, string]> {
+  const native = data.native_gates;
+  if (!isObject(native)) return;
+  const declared = new Set<unknown>();
+  const owner = new Map<unknown, unknown>();
+  const qubitTypes = Array.isArray(native.qubit_types) ? native.qubit_types : [];
+  for (let i = 0; i < qubitTypes.length; i++) {
+    const qtype = qubitTypes[i];
+    if (!isObject(qtype)) continue;
+    const name = qtype.type;
+    if (declared.has(name)) {
+      yield [`native_gates/qubit_types/${i}/type`, "native_gates_duplicate_type", `duplicate qubit type '${String(name)}'`];
+    }
+    declared.add(name);
+    const qubits = Array.isArray(qtype.qubits) ? qtype.qubits : [];
+    for (let j = 0; j < qubits.length; j++) {
+      const ref = qubits[j];
+      if (owner.has(ref)) {
+        yield [
+          `native_gates/qubit_types/${i}/qubits/${j}`,
+          "native_gates_qubit_in_two_types",
+          `qubit ${String(ref)} already belongs to type '${String(owner.get(ref))}'`,
+        ];
+      } else {
+        owner.set(ref, name);
+      }
+    }
+  }
+  const pairTypes = Array.isArray(native.pair_types) ? native.pair_types : [];
+  for (let i = 0; i < pairTypes.length; i++) {
+    const ptype = pairTypes[i];
+    if (!isObject(ptype) || !Array.isArray(ptype.types)) continue;
+    for (let j = 0; j < ptype.types.length; j++) {
+      const name = ptype.types[j];
+      if (!declared.has(name)) {
+        yield [`native_gates/pair_types/${i}/types/${j}`, "native_gates_unknown_type", `unknown qubit type '${String(name)}'`];
       }
     }
   }
