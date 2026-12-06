@@ -120,6 +120,48 @@ describe("semantic checks", () => {
     expect(errors(validate(data))).toEqual([]);
   });
 
+  it("enabled_qubit_pairs subset of coupling_map is valid", () => {
+    const data = {
+      ...base,
+      device: {
+        id: "x",
+        num_qubits: 4,
+        coupling_map: [["$0", "$1"], ["$1", "$0"], ["$2", "$3"]],
+        enabled_qubit_pairs: [["$0", "$1"]],
+      },
+    };
+    expect(validate(data)).toEqual([]);
+  });
+
+  it("enabled_qubit_pairs entry not in coupling_map is an error", () => {
+    const data = {
+      ...base,
+      device: {
+        id: "x",
+        num_qubits: 4,
+        coupling_map: [["$0", "$1"], ["$1", "$0"]],
+        enabled_qubit_pairs: [["$0", "$1"], ["$1", "$2"]],
+      },
+    };
+    const errs = errors(validate(data));
+    expect(errs.map((e) => e.path)).toEqual(["device/enabled_qubit_pairs/1"]);
+    expect(errs[0]!.code).toBe("enabled_pair_not_in_coupling_map");
+    expect(errs[0]!.message).toBe("enabled pair ['$1', '$2'] is not in coupling_map");
+  });
+
+  it("enabled_qubit_pairs without coupling_map is not subset-checked", () => {
+    const data = { ...base, device: { id: "x", num_qubits: 4, enabled_qubit_pairs: [["$0", "$1"]] } };
+    expect(validate(data)).toEqual([]);
+  });
+
+  it("enabled_qubit_pairs ref out of range", () => {
+    const data = { ...base, device: { id: "x", num_qubits: 4, enabled_qubit_pairs: [["$0", "$7"]] } };
+    const errs = errors(validate(data));
+    expect(
+      errs.some((e) => e.path === "device/enabled_qubit_pairs/0/1" && e.code === "qubit_ref_out_of_range"),
+    ).toBe(true);
+  });
+
   it("accepts a parsed document object and a JSON string alike", () => {
     const data = {
       ...base,

@@ -42,6 +42,7 @@ const DEVICE_ORDER = [
   "qubit_labels",
   "enabled_qubits",
   "coupling_map",
+  "enabled_qubit_pairs",
 ];
 const SNAPSHOT_ORDER = ["id", "captured_at", "source", "source_schema"];
 const CLASSIFIER_ORDER = ["type", "projection", "threshold", "status"];
@@ -263,6 +264,7 @@ function canonicalizeDocument(doc: OqCalDocument): Record<string, unknown> {
           qubit_labels: "free",
           enabled_qubits: "free",
           coupling_map: "free",
+          enabled_qubit_pairs: "free",
         }));
         break;
       case "snapshot":

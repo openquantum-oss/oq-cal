@@ -93,6 +93,48 @@ def test_qubit_ref_out_of_range():
     assert any("out of range" in e.message for e in errs)
 
 
+def _pairs_doc(enabled_pairs, coupling_map=None):
+    device = {"id": "x", "num_qubits": 4, "enabled_qubit_pairs": enabled_pairs}
+    if coupling_map is not None:
+        device["coupling_map"] = coupling_map
+    return {
+        "oq-cal": {"name": "oq-cal.device_calibration", "version": "0.1"},
+        "device": device,
+        "snapshot": {"source": "test"},
+    }
+
+
+def test_enabled_qubit_pairs_subset_of_coupling_map_is_valid():
+    data = _pairs_doc([["$0", "$1"]], coupling_map=[["$0", "$1"], ["$1", "$0"], ["$2", "$3"]])
+    assert validate(data) == []
+
+
+def test_enabled_qubit_pair_not_in_coupling_map_is_error():
+    data = _pairs_doc([["$0", "$1"], ["$1", "$2"]], coupling_map=[["$0", "$1"], ["$1", "$0"]])
+    errs = _errors(validate(data))
+    assert [e.path for e in errs] == ["device/enabled_qubit_pairs/1"]
+    assert "not in coupling_map" in errs[0].message
+
+
+def test_enabled_qubit_pairs_without_coupling_map_is_not_subset_checked():
+    data = _pairs_doc([["$0", "$1"]])
+    assert validate(data) == []
+
+
+def test_enabled_qubit_pair_ref_out_of_range():
+    data = _pairs_doc([["$0", "$7"]])
+    errs = _errors(validate(data))
+    assert any(e.path == "device/enabled_qubit_pairs/0/1" and "out of range" in e.message for e in errs)
+
+
+def test_enabled_qubit_pairs_round_trip_through_model(fixtures_dir):
+    doc = OqCalDocument.model_validate_json(
+        (fixtures_dir / "oq-cal-docs" / "valid_enabled_qubit_pairs.json").read_text()
+    )
+    assert doc.device.enabled_qubit_pairs == [["$0", "$1"], ["$1", "$0"]]
+    assert validate(doc) == []
+
+
 def test_std_error_with_asymmetric_is_error():
     data = {
         "oq-cal": {"name": "oq-cal.device_calibration", "version": "0.1"},

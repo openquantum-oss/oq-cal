@@ -95,6 +95,7 @@ class Device(_Model):
     qubit_labels: Optional[dict[str, str]] = None
     enabled_qubits: Optional[list[str]] = None
     coupling_map: Optional[list[list[str]]] = None
+    enabled_qubit_pairs: Optional[list[list[str]]] = None
 
 
 class Snapshot(_Model):

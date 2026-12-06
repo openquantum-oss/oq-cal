@@ -139,6 +139,25 @@ function semanticIssues(data: Record<string, unknown>): ValidationIssue[] {
     }
   }
 
+  if (isObject(device) && Array.isArray(device.coupling_map) && Array.isArray(device.enabled_qubit_pairs)) {
+    const known = new Set<string>();
+    for (const pair of device.coupling_map) {
+      if (Array.isArray(pair)) {
+        known.add(JSON.stringify(pair));
+      }
+    }
+    device.enabled_qubit_pairs.forEach((pair, i) => {
+      if (Array.isArray(pair) && !known.has(JSON.stringify(pair))) {
+        issues.push({
+          severity: "error",
+          path: `device/enabled_qubit_pairs/${i}`,
+          code: "enabled_pair_not_in_coupling_map",
+          message: `enabled pair [${pair.map((r) => `'${String(r)}'`).join(", ")}] is not in coupling_map`,
+        });
+      }
+    });
+  }
+
   for (const [path, matrix] of iterConfusionMatrices(data)) {
     matrix.forEach((row, i) => {
       let total = 0;
@@ -262,6 +281,17 @@ function* iterQubitRefs(data: Record<string, unknown>): Generator<[string, strin
         if (Array.isArray(pair)) {
           for (let j = 0; j < pair.length; j++) {
             yield [`device/coupling_map/${i}/${j}`, String(pair[j])];
+          }
+        }
+      }
+    }
+    const enabledPairs = device.enabled_qubit_pairs;
+    if (Array.isArray(enabledPairs)) {
+      for (let i = 0; i < enabledPairs.length; i++) {
+        const pair = enabledPairs[i];
+        if (Array.isArray(pair)) {
+          for (let j = 0; j < pair.length; j++) {
+            yield [`device/enabled_qubit_pairs/${i}/${j}`, String(pair[j])];
           }
         }
       }

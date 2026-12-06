@@ -7,6 +7,7 @@ list means the document is valid. Issues carry a severity (``error`` or
 The semantic layer enforces rules the JSON Schema cannot express cleanly:
   * units are SI-canonical (``s``, ``Hz``, ``dimensionless``);
   * ``$n`` qubit references stay within ``device.num_qubits``;
+  * ``device.enabled_qubit_pairs`` entries appear in ``device.coupling_map``;
   * confusion-matrix rows sum to ~1;
   * ``err_minus``/``err_plus`` are paired;
   * ``std_error`` never appears alongside ``err_minus``/``err_plus``.
@@ -127,6 +128,22 @@ def _semantic_issues(data: dict[str, Any]) -> list[ValidationIssue]:
                 )
             )
 
+    # Enabled qubit pairs are a subset of coupling_map.
+    if isinstance(device, dict):
+        coupling = device.get("coupling_map")
+        enabled_pairs = device.get("enabled_qubit_pairs")
+        if isinstance(coupling, list) and isinstance(enabled_pairs, list):
+            known = {tuple(p) for p in coupling if isinstance(p, list)}
+            for i, pair in enumerate(enabled_pairs):
+                if isinstance(pair, list) and tuple(pair) not in known:
+                    issues.append(
+                        ValidationIssue(
+                            "error",
+                            f"device/enabled_qubit_pairs/{i}",
+                            f"enabled pair {pair} is not in coupling_map",
+                        )
+                    )
+
     # Confusion-matrix rows sum to ~1.
     for path, matrix in _iter_confusion_matrices(data):
         for i, row in enumerate(matrix):
@@ -218,6 +235,9 @@ def _iter_qubit_refs(data: dict[str, Any]):
         for i, pair in enumerate(device.get("coupling_map", []) or []):
             for j, ref in enumerate(pair or []):
                 yield f"device/coupling_map/{i}/{j}", ref
+        for i, pair in enumerate(device.get("enabled_qubit_pairs", []) or []):
+            for j, ref in enumerate(pair or []):
+                yield f"device/enabled_qubit_pairs/{i}/{j}", ref
 
     qubits = data.get("qubits")
     if isinstance(qubits, dict):

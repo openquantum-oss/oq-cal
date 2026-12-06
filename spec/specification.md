@@ -46,8 +46,8 @@ preserved on round-trip. Producers SHOULD route non-standard source data to
   consumer can dispatch on it before reading anything else.
 - **`device`** says *which machine* this document describes: a stable identifier,
   vendor and model, qubit count, the map from `$n` indices to vendor-native qubit
-  labels, which qubits are currently enabled, and the two-qubit connectivity
-  (`coupling_map`).
+  labels, which qubits are currently enabled, the two-qubit connectivity
+  (`coupling_map`), and which of those pairs are currently enabled.
 - **`snapshot`** says *when and from where* the data was captured: a timestamp, the
   producing system, the upstream schema the data was converted from, and an optional
   snapshot id (such as a content hash). Together, `device` + `snapshot` make two
@@ -174,7 +174,7 @@ as bare numbers.
 Qubits are addressed with OpenQASM physical-qubit notation: a string matching
 `^\$[0-9]+$`, a dollar sign followed by the zero-based integer index (`"$0"`,
 `"$1"`, …). Every qubit reference anywhere in the document (keys of `qubits`,
-`enabled_qubits`, `coupling_map`, `gates[*].qubits`, `defcals[*].qubits`) MUST use
+`enabled_qubits`, `coupling_map`, `enabled_qubit_pairs`, `gates[*].qubits`, `defcals[*].qubits`) MUST use
 this form, and the integer MUST be less than `device.num_qubits` when that field is
 present.
 
@@ -240,6 +240,7 @@ than the bare `$n`, so that the identity a user sees matches the vendor's.
 | `qubit_labels` | no | Map `$n` → vendor-native label. |
 | `enabled_qubits` | no | Array of `$n` currently offered for use. There is no separate disabled-qubits member; see the note below. |
 | `coupling_map` | no | Array of directed `[$i, $j]` pairs. See derivation semantics below. |
+| `enabled_qubit_pairs` | no | Array of directed `[$i, $j]` pairs currently offered for two-qubit operations; a subset of `coupling_map`. See the note below. |
 
 `coupling_map` is **directed**: an entry `["$i", "$j"]` asserts a two-qubit
 operation with control/first operand `$i` and target/second operand `$j`.
@@ -261,6 +262,19 @@ Producers SHOULD emit `enabled_qubits` when the source provides that distinction
 and SHOULD leave it absent when the source does not (absence means "not stated",
 not "all disabled"). A qubit may appear in `enabled_qubits` and still carry
 uncalibrated datums; the two mechanisms are independent.
+
+`enabled_qubit_pairs`, when present, lists the `coupling_map` pairs the device
+currently offers for two-qubit operations. It plays the same role for pairs that
+`enabled_qubits` plays for qubits: `coupling_map` is the full connectivity, and a pair
+the device does not offer today is omitted from `enabled_qubit_pairs`, never removed
+from `coupling_map`. A pair may be disabled while both of its qubits are enabled (for
+example, an uncalibrated two-qubit gate). Every entry MUST also appear in `coupling_map`
+when `coupling_map` is present, and uses the same direction convention: undirected
+source evidence is emitted in both directions. Producers SHOULD emit
+`enabled_qubit_pairs` when the source distinguishes pair usability, and SHOULD leave
+it absent when it does not (absence means "not stated", not "all disabled"). A
+disabled pair may still carry `gates` entries with its last measured values; the two
+mechanisms are independent.
 
 ### 5.3 `snapshot`
 
@@ -419,6 +433,8 @@ A conforming validator performs two layers:
    - units are SI-canonical (§3);
    - every `$n` reference is well-formed and, when `device.num_qubits` is present,
      `< device.num_qubits` (§4);
+   - every `device.enabled_qubit_pairs` entry appears in `device.coupling_map` when
+     `coupling_map` is present (§5.2);
    - confusion-matrix rows sum to ~1 (§7.3);
    - `std_error` does not co-occur with `err_minus`/`err_plus`, and the asymmetric
      pair is complete (§2);

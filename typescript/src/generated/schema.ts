@@ -74,6 +74,10 @@ export interface Device {
    * Optional directed connectivity as ordered [$i, $j] pairs.
    */
   coupling_map?: [QubitRef, QubitRef][];
+  /**
+   * Directed [$i, $j] pairs currently offered for two-qubit operations; a subset of coupling_map.
+   */
+  enabled_qubit_pairs?: [QubitRef, QubitRef][];
   [k: string]: unknown;
 }
 /**

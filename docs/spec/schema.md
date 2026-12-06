@@ -48,7 +48,7 @@ consult the raw schema for the exact constraints.
 | Definition | Type | Required keys | Role |
 |---|---|---|---|
 | `header` | object | `name`, `version` | The versioned `oq-cal` header. `name` is the const `oq-cal.device_calibration`; `version` is `MAJOR.MINOR`. |
-| `device` | object | `id` | Device identity: id, vendor, model, `num_qubits`, `qubit_labels`, `enabled_qubits`, `coupling_map`. |
+| `device` | object | `id` | Device identity: id, vendor, model, `num_qubits`, `qubit_labels`, `enabled_qubits`, `coupling_map`, `enabled_qubit_pairs`. |
 | `snapshot` | object | `source` | Capture provenance: source, id, `captured_at`, `source_schema`. |
 | `datum` | object | `value`, `unit` | A single measured value. Only `value` + `unit` are required; error bars, `median`, `method`, `status`, `updated_at` are optional. |
 | `unit` | string | — | SI-canonical unit enum: `s`, `Hz`, `dimensionless`. |

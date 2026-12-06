@@ -117,6 +117,18 @@
             "minItems": 2,
             "maxItems": 2
           }
+        },
+        "enabled_qubit_pairs": {
+          "type": "array",
+          "description": "Directed [$i, $j] pairs currently offered for two-qubit operations; a subset of coupling_map.",
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/qubitRef"
+            },
+            "minItems": 2,
+            "maxItems": 2
+          }
         }
       },
       "additionalProperties": true

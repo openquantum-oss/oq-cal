@@ -1,0 +1,21 @@
+{
+  "oq-cal": { "name": "oq-cal.device_calibration", "version": "0.1" },
+  "device": {
+    "id": "synthetic:acme.transmon-4",
+    "vendor": "Acme",
+    "model": "acme-transmon-4",
+    "num_qubits": 4,
+    "qubit_labels": { "$0": "Q1", "$1": "Q2", "$2": "Q3", "$3": "Q4" },
+    "enabled_qubits": ["$0", "$1", "$2"],
+    "coupling_map": [["$0", "$1"], ["$1", "$0"], ["$2", "$3"], ["$3", "$2"]],
+    "enabled_qubit_pairs": [["$0", "$1"], ["$1", "$0"]]
+  },
+  "snapshot": {
+    "captured_at": "2026-12-06T08:00:00+00:00",
+    "source": "synthetic",
+    "source_schema": "synthetic.enabled_pairs/1"
+  },
+  "gates": [
+    { "name": "cz", "qubits": ["$0", "$1"], "fidelity": { "value": 0.993, "unit": "dimensionless", "metric": "average_gate_fidelity" } }
+  ]
+}
