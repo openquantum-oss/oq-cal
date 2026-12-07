@@ -5,7 +5,7 @@ data: coherence times, gate and readout fidelities, frequencies, confusion matri
 pulse-level parameters. Ships with a reference Python library and a TypeScript port, with
 converters to and from the formats in common use today.
 
-> **Version 0.1.1.** Each document carries spec version `0.1`. See [CHANGELOG.md](CHANGELOG.md).
+> **Version 0.2.0.** Each document carries spec version `0.2`. See [CHANGELOG.md](CHANGELOG.md).
 
 ## Why
 
@@ -22,7 +22,7 @@ An oq-cal document uses one shape, one set of field names, and SI units for thos
 
 ```json
 {
-  "oq-cal": { "name": "oq-cal.device_calibration", "version": "0.1" },
+  "oq-cal": { "name": "oq-cal.device_calibration", "version": "0.2" },
   "device": {
     "id": "synthetic:acme.transmon-2",
     "vendor": "Acme",
@@ -60,7 +60,7 @@ oq-cal is a multi-language monorepo. The spec and the shared test data live at t
 each language implementation lives under its own top-level directory.
 
 ```
-spec/                  normative v0.1 spec + JSON Schema (language-independent)
+spec/                  normative v0.2 spec + JSON Schema (language-independent)
 python/                reference Python library (pyproject.toml, src/, tests/)
 typescript/            TypeScript port (package.json, src/, tests/)
 fixtures/
@@ -71,7 +71,15 @@ fixtures/
                        is checked against the same expected output
 ```
 
-The reference library is published from `python/`; run everything below from there.
+The reference library is published from `python/`. The released build is on PyPI:
+
+```bash
+pip install "oq-cal[cli]"
+```
+
+The TypeScript package is `@openquantum-oss/oq-cal`. The staging Release workflow
+publishes it to npm. Until that version is on npm, build it from a checkout
+(`cd typescript && npm install && npm run build`).
 
 ## Quickstart
 
@@ -123,8 +131,7 @@ a `Target`; the exporter raises a `ValueError`.
 ## TypeScript API
 
 A TypeScript implementation in [`typescript/`](typescript/) reads and writes the same
-format and passes the same conformance suite. Not yet published to npm; install from the
-monorepo (`cd typescript && npm install && npm run build`). See
+format and passes the same conformance suite. See
 [`typescript/README.md`](typescript/README.md) for the full tour.
 
 ```ts
@@ -147,7 +154,7 @@ Also exported: `diff`, `fromBoulderOpal`, `fromQuamState`, and `toBraket`.
 |---|:---:|:---:|---|
 | Braket standardized device properties (v1, v3) | ✅ | ✅ | unit normalization (µs→s, `"fraction"`→dimensionless); directional readout errors → confusion matrix; protocol aggregates (e.g. `Two_Qubit_Clifford`) → benchmarks, not gates |
 | Boulder Opal (Q-CTRL) snapshot | ✅ | — | components / classifiers / defcals; mixed bare-float and structured values |
-| QUAM `state.json` (QUAlibrate) | ✅ | — | duck-typed extraction; full source tree preserved under `extensions` |
+| QUAM `state.json` (QUAlibrate) | ✅ | — | duck-typed extraction; the source tree is omitted unless `preserve_source` is set |
 | IBM `BackendProperties` JSON | ✅ | — | µs/ns/GHz → base SI; `readout_error` → assignment-error benchmark; full source preserved under `extensions` |
 | Rigetti device capabilities (Braket) | ✅ | ✅ | dispatched automatically by the `braket` converter on the Rigetti schema |
 | Qiskit `Target` | ✅ | ✅ | export turns any oq-cal doc into a transpiler target |
@@ -157,8 +164,8 @@ Also exported: `diff`, `fromBoulderOpal`, `fromQuamState`, and `toBraket`.
 | Document | Contents |
 |---|---|
 | [`spec/intro.md`](spec/intro.md) | Overview: goals, scope, non-goals, relationship to OpenQASM |
-| [`spec/specification.md`](spec/specification.md) | Normative v0.1 specification |
-| [`spec/schema/oq-cal-0.1.schema.json`](spec/schema/oq-cal-0.1.schema.json) | JSON Schema (draft 2020-12), the machine-readable authority |
+| [`spec/specification.md`](spec/specification.md) | Normative v0.2 specification |
+| [`spec/schema/oq-cal-0.2.schema.json`](spec/schema/oq-cal-0.2.schema.json) | JSON Schema (draft 2020-12), the machine-readable authority |
 
 ## Design principles
 

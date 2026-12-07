@@ -468,7 +468,7 @@ export function fromBoulderOpal(
   }
 
   const doc: Obj = {
-    "oq-cal": { name: "oq-cal.device_calibration", version: "0.1" },
+    "oq-cal": { name: "oq-cal.device_calibration", version: "0.2" },
     device: deviceOrdered,
     snapshot: snapshotOrdered,
   };

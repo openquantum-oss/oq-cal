@@ -32,6 +32,11 @@ Design choices
   ``device.coupling_map`` (or, absent a coupling map, every ordered distinct
   pair, the all-to-all assumption). Default is ``False``: aggregates alone
   produce a ``Target`` with qubit count only.
+* **Enabled elements.** When ``device.enabled_qubits`` is present, instructions
+  are emitted only for those qubits. When ``device.enabled_qubit_pairs`` is
+  present, two-qubit instructions use that list instead of the full
+  ``coupling_map``. Absence of either field means the source did not state
+  availability, so the full set is used.
 """
 
 from __future__ import annotations
@@ -122,6 +127,46 @@ def _gate_error(entry_error, entry_fidelity, warn, where: str) -> Optional[float
     return derived
 
 
+def _enabled_qubits(doc: OqCalDocument) -> Optional[set[int]]:
+    """``None`` means availability was not stated. An empty set means none are offered."""
+    refs = doc.device.enabled_qubits
+    if refs is None:
+        return None
+    found: set[int] = set()
+    for ref in refs:
+        idx = _qubit_index(ref)
+        if idx is not None:
+            found.add(idx)
+    return found
+
+
+def _enabled_pairs(doc: OqCalDocument) -> Optional[set[tuple[int, int]]]:
+    refs = doc.device.enabled_qubit_pairs
+    if refs is None:
+        return None
+    found: set[tuple[int, int]] = set()
+    for pair in refs:
+        if len(pair) != 2:
+            continue
+        left = _qubit_index(pair[0])
+        right = _qubit_index(pair[1])
+        if left is not None and right is not None:
+            found.add((left, right))
+    return found
+
+
+def _offered(
+    qargs: tuple,
+    enabled_qubits: Optional[set[int]],
+    enabled_pairs: Optional[set[tuple[int, int]]],
+) -> bool:
+    if enabled_qubits is not None and any(q not in enabled_qubits for q in qargs):
+        return False
+    if len(qargs) == 2 and enabled_pairs is not None and qargs not in enabled_pairs:
+        return False
+    return True
+
+
 def _qargs(refs) -> Optional[tuple]:
     parsed = tuple(_qubit_index(q) for q in refs)
     if any(q is None for q in parsed):
@@ -151,7 +196,7 @@ def _benchmark_error(benchmark, warn) -> tuple[Optional[float], bool]:
     return derived, False
 
 
-def _project_benchmarks(doc: OqCalDocument, target, warn) -> None:
+def _project_benchmarks(doc: OqCalDocument, target, warn, enabled_qubits, enabled_pairs) -> None:
     """Project protocol benchmarks onto instructions named by the protocol.
 
     A Qiskit ``Target`` has no benchmark slot. The protocol name (``rb``,
@@ -169,7 +214,7 @@ def _project_benchmarks(doc: OqCalDocument, target, warn) -> None:
             warn(f"benchmark {protocol!r} has no qubit refs; skipped")
             return
         err, skip = _benchmark_error(benchmark, warn)
-        if skip:
+        if skip or not _offered(qargs, enabled_qubits, enabled_pairs):
             return
         pending.append((protocol, qargs, err))
 
@@ -275,6 +320,8 @@ def to_qiskit_target(
             )
 
     target = Target(num_qubits=num_qubits, qubit_properties=qubit_props)
+    enabled_q = _enabled_qubits(doc)
+    enabled_p = _enabled_pairs(doc)
 
     # --- Per-gate instructions ---------------------------------------------
     # Group gate entries by stdgates name so a single qiskit instruction carries
@@ -294,6 +341,8 @@ def to_qiskit_target(
         if any(q is None for q in qargs):
             warn(f"gate {entry.name!r} has malformed qubit refs {entry.qubits}; skipped")
             continue
+        if not _offered(qargs, enabled_q, enabled_p):
+            continue
         err = _gate_error(
             entry.error, entry.fidelity, warn, f"gate {entry.name!r} on {entry.qubits}"
         )
@@ -308,6 +357,8 @@ def to_qiskit_target(
     measure_map: dict[tuple, InstructionProperties] = {}
     if doc.qubits:
         for i in range(num_qubits):
+            if enabled_q is not None and i not in enabled_q:
+                continue
             props = doc.qubits.get(f"${i}")
             if props is None or props.readout is None:
                 continue
@@ -328,9 +379,9 @@ def to_qiskit_target(
 
     # --- Aggregate broadcasting --------------------------------------------
     if broadcast_aggregates and doc.aggregates is not None:
-        _broadcast_aggregates(doc, target, by_name, warn)
+        _broadcast_aggregates(doc, target, by_name, warn, enabled_q, enabled_p)
 
-    _project_benchmarks(doc, target, warn)
+    _project_benchmarks(doc, target, warn, enabled_q, enabled_p)
     return target
 
 
@@ -339,7 +390,7 @@ _BROADCAST_1Q = ("x", "sx", "rz")
 _BROADCAST_2Q = "cz"
 
 
-def _broadcast_aggregates(doc, target, existing_by_name, warn) -> None:
+def _broadcast_aggregates(doc, target, existing_by_name, warn, enabled_qubits, enabled_pairs) -> None:
     num_qubits = doc.device.num_qubits
     agg = doc.aggregates
 
@@ -352,9 +403,14 @@ def _broadcast_aggregates(doc, target, existing_by_name, warn) -> None:
         for name in _BROADCAST_1Q:
             if name in existing_by_name:
                 continue
+            qubits = [
+                q
+                for q in range(num_qubits)
+                if enabled_qubits is None or q in enabled_qubits
+            ]
             props = {
                 (q,): InstructionProperties(duration=dur, error=err)
-                for q in range(num_qubits)
+                for q in qubits
             }
             if props:
                 target.add_instruction(_GATE_FACTORIES[name](), props, name=name)
@@ -366,10 +422,14 @@ def _broadcast_aggregates(doc, target, existing_by_name, warn) -> None:
             agg.gates_2q.error, agg.gates_2q.fidelity, warn, "aggregates.gates_2q"
         )
         pairs: list[tuple[int, int]] = []
-        if doc.device.coupling_map:
+        if enabled_pairs is not None:
+            pairs = sorted(enabled_pairs)
+        elif doc.device.coupling_map:
             for pair in doc.device.coupling_map:
                 idx = tuple(_qubit_index(q) for q in pair)
                 if len(idx) == 2 and all(q is not None for q in idx):
+                    if enabled_qubits is not None and any(q not in enabled_qubits for q in idx):
+                        continue
                     pairs.append(idx)  # type: ignore[arg-type]
         else:
             warn(
@@ -381,6 +441,10 @@ def _broadcast_aggregates(doc, target, existing_by_name, warn) -> None:
                 for a in range(num_qubits)
                 for b in range(num_qubits)
                 if a != b
+                and (
+                    enabled_qubits is None
+                    or (a in enabled_qubits and b in enabled_qubits)
+                )
             ]
         if pairs:
             props = {

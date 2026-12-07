@@ -66,16 +66,18 @@ converter rather than committing the vector.
 The spec lives in **three places that must move together** in a single change:
 
 1. `spec/specification.md`: the normative prose;
-2. `spec/schema/oq-cal-0.1.schema.json`: the JSON Schema (the machine-readable authority);
+2. `spec/schema/oq-cal-0.2.schema.json`: the JSON Schema (the machine-readable authority);
 3. `python/src/oq_cal/models.py`: the pydantic models that mirror the schema.
 
-The bundled schema copy at `python/src/oq_cal/_schema/oq-cal-0.1.schema.json` **must stay
-byte-identical** to `spec/schema/oq-cal-0.1.schema.json` (the `schema` CI job enforces this with
+The bundled schema copy at `python/src/oq_cal/_schema/oq-cal-0.2.schema.json` **must stay
+byte-identical** to `spec/schema/oq-cal-0.2.schema.json` (the `schema` CI job enforces this with
 `cmp`). After editing the spec schema, copy it over:
 
 ```bash
-cp spec/schema/oq-cal-0.1.schema.json python/src/oq_cal/_schema/oq-cal-0.1.schema.json
+cp spec/schema/oq-cal-0.2.schema.json python/src/oq_cal/_schema/oq-cal-0.2.schema.json
 ```
+
+`spec/schema/oq-cal-0.1.schema.json` stays as the published spec 0.1 schema.
 
 Backward-compatibility follows the spec's own versioning rules (see §12): within a MINOR
 version you may only add OPTIONAL sections/fields. A change that alters required structure is
@@ -103,6 +105,13 @@ mkdocs build --strict                    # must pass with no warnings
 `mkdocs build --strict` must pass (no broken links or nav warnings). On pushes to `main`
 that touch `docs/**`, `spec/**`, `mkdocs.yml`, `python/src/**`, or the workflow file,
 `.github/workflows/docs.yml` builds the site and deploys it to GitHub Pages.
+
+## Releases
+
+Library releases are cut from staging, then promoted. The git tag is `v` plus
+the shared Python and TypeScript version. PyPI, npm, and the GitHub releases
+are described in [RELEASING.md](RELEASING.md). Run `python scripts/release_metadata.py check`
+after a version bump.
 
 ## PR flow
 

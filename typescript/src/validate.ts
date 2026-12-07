@@ -158,6 +158,22 @@ function semanticIssues(data: Record<string, unknown>): ValidationIssue[] {
     });
   }
 
+  if (isObject(device) && Array.isArray(device.enabled_qubits) && Array.isArray(device.enabled_qubit_pairs)) {
+    const allowed = new Set(device.enabled_qubits);
+    device.enabled_qubit_pairs.forEach((pair, i) => {
+      if (!Array.isArray(pair)) return;
+      const missing = pair.find((ref) => !allowed.has(ref));
+      if (missing !== undefined) {
+        issues.push({
+          severity: "error",
+          path: `device/enabled_qubit_pairs/${i}`,
+          code: "enabled_pair_qubit_not_enabled",
+          message: `enabled pair [${pair.map((r) => `'${String(r)}'`).join(", ")}] uses qubit '${String(missing)}', which is not in enabled_qubits`,
+        });
+      }
+    });
+  }
+
   for (const [path, code, message] of iterNativeGateIssues(data)) {
     issues.push({ severity: "error", path, code, message });
   }
@@ -368,9 +384,23 @@ function* iterNativeGateIssues(
     }
   }
   const pairTypes = Array.isArray(native.pair_types) ? native.pair_types : [];
+  const seenPairs = new Set<string>();
   for (let i = 0; i < pairTypes.length; i++) {
     const ptype = pairTypes[i];
     if (!isObject(ptype) || !Array.isArray(ptype.types)) continue;
+    if (ptype.types.length === 2 && ptype.types.every((name) => typeof name === "string")) {
+      const key = [...(ptype.types as string[])].sort().join("\0");
+      if (seenPairs.has(key)) {
+        const shown = [...(ptype.types as string[])].sort().map((name) => `'${name}'`).join(", ");
+        yield [
+          `native_gates/pair_types/${i}/types`,
+          "native_gates_duplicate_pair_type",
+          `duplicate qubit-type pair [${shown}]`,
+        ];
+      } else {
+        seenPairs.add(key);
+      }
+    }
     for (let j = 0; j < ptype.types.length; j++) {
       const name = ptype.types[j];
       if (!declared.has(name)) {

@@ -156,13 +156,77 @@ def test_no_coupling_map_without_pair_evidence():
     assert doc.device.coupling_map is None
 
 
-def test_extensions_verbatim():
+def test_extensions_omitted_unless_requested():
     payload = _load("synthetic_state.json")
     doc = from_quam_state(payload)
-    assert doc.extensions["quam"] == payload
+    assert doc.extensions is None
+    kept = from_quam_state(payload, preserve_source=True)
+    assert kept.extensions["quam"] == payload
 
 
 def test_round_trip_json():
     doc = from_quam_state(_load("synthetic_state.json"))
     reparsed = OqCalDocument.model_validate_json(doc.model_dump_json())
     assert validate(reparsed) == []
+
+
+def test_relative_pulse_reference_and_builder_fields():
+    """quam-builder stores pulses as #./ refs and two-qubit gates on pair.macros."""
+    tree = {
+        "name": "builder-quam",
+        "active_qubit_names": ["q1"],
+        "active_qubit_pair_names": ["q1_q2"],
+        "qubits": {
+            "q1": {
+                "__class__": "quam_builder.architecture.superconducting.qubit.FluxTunableTransmon",
+                "id": 1,
+                "T1": 2e-5,
+                "gate_fidelity": {"x180": 0.999},
+                "xy": {
+                    "operations": {"x180": "#./x180_DragCosine"},
+                    "x180_DragCosine": {"amplitude": 0.2, "length": 40, "alpha": -0.1},
+                },
+                "resonator": {
+                    "confusion_matrix": [[0.97, 0.03], [0.04, 0.96]],
+                },
+            },
+            "q2": {
+                "__class__": "quam_builder.architecture.superconducting.qubit.FluxTunableTransmon",
+                "id": 2,
+                "xy": {
+                    "operations": {"x180": "#../x180_DragCosine"},
+                    "x180_DragCosine": {"amplitude": 0.1, "length": 40},
+                },
+            },
+        },
+        "qubit_pairs": {
+            "q1_q2": {
+                "qubit_control": "#/qubits/q1",
+                "qubit_target": "#/qubits/q2",
+                "macros": {
+                    "CZ": {
+                        "fidelity": {"average_gate_fidelity": 0.991},
+                        "flux_pulse_qubit": {"amplitude": 0.4, "length": 48},
+                    }
+                },
+            }
+        },
+    }
+    doc = from_quam_state(tree)
+    assert doc.oq_cal.version == "0.2"
+    assert doc.extensions is None
+    # q2 was not listed as active, but the active pair uses it, so it is offered too.
+    assert doc.device.enabled_qubits == ["$0", "$1"]
+    assert doc.device.enabled_qubit_pairs == [["$0", "$1"]]
+    assert doc.device.coupling_map == [["$0", "$1"], ["$1", "$0"]]
+    by_key = {(d.gate, tuple(d.qubits)): d for d in doc.defcals}
+    assert by_key[("x", ("$0",))].params["amp"] == pytest.approx(0.2)
+    assert by_key[("x", ("$0",))].params["duration_s"] == pytest.approx(40e-9)
+    assert by_key[("x", ("$1",))].params["amp"] == pytest.approx(0.1)
+    assert by_key[("cz", ("$0", "$1"))].params["duration_s"] == pytest.approx(48e-9)
+    assert doc.qubits["$0"].readout.confusion_matrix[0] == [0.97, 0.03]
+    fidelities = {(g.name, tuple(g.qubits)): g.fidelity for g in doc.gates}
+    assert fidelities[("x", ("$0",))].value == pytest.approx(0.999)
+    assert fidelities[("cz", ("$0", "$1"))].value == pytest.approx(0.991)
+    assert fidelities[("cz", ("$0", "$1"))].metric == "average_gate_fidelity"
+    assert validate(doc) == []

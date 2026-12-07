@@ -293,7 +293,7 @@ def from_braket_rigetti(
         doc = from_braket_standardized(_shift_standardized(standardized, shift))
     else:
         doc = OqCalDocument(
-            oq_cal=Header(version="0.1"),
+            oq_cal=Header(version="0.2"),
             device=Device(id="braket-device"),
             snapshot=Snapshot(source="aws-braket"),
         )

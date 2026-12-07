@@ -18,6 +18,7 @@ const KWARG_ALIASES: Record<string, string> = {
   device_id: "deviceId",
   captured_at: "capturedAt",
   snapshot_id: "snapshotId",
+  preserve_source: "preserveSource",
 };
 
 function toOpts(kwargs: ManifestKwargs): Record<string, unknown> {

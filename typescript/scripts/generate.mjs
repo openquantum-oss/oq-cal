@@ -1,5 +1,5 @@
 // Generate TypeScript types and a runtime schema copy from the canonical
-// JSON Schema at ../spec/schema/oq-cal-0.1.schema.json.
+// JSON Schema at ../spec/schema/oq-cal-0.2.schema.json.
 //
 // Outputs (both committed, kept in sync by this script):
 //   src/generated/schema.ts    - types via json-schema-to-typescript
@@ -17,7 +17,7 @@ import { dirname, resolve } from "node:path";
 import { compile } from "json-schema-to-typescript";
 
 const here = dirname(fileURLToPath(import.meta.url));
-const schemaPath = resolve(here, "../../spec/schema/oq-cal-0.1.schema.json");
+const schemaPath = resolve(here, "../../spec/schema/oq-cal-0.2.schema.json");
 const outDir = resolve(here, "../src/generated");
 const tsOut = resolve(outDir, "schema.ts");
 const jsonOut = resolve(outDir, "schema.json");
@@ -34,7 +34,7 @@ writeFileSync(jsonOut, JSON.stringify(schema, null, 2) + "\n", "utf-8");
 
 const banner = `/* eslint-disable */
 /**
- * This file was automatically generated from spec/schema/oq-cal-0.1.schema.json.
+ * This file was automatically generated from spec/schema/oq-cal-0.2.schema.json.
  * DO NOT EDIT BY HAND. Run \`npm run generate\` to regenerate.
  */`;
 

@@ -1,6 +1,6 @@
 /* eslint-disable */
 /**
- * This file was automatically generated from spec/schema/oq-cal-0.1.schema.json.
+ * This file was automatically generated from spec/schema/oq-cal-0.2.schema.json.
  * DO NOT EDIT BY HAND. Run `npm run generate` to regenerate.
  */
 
@@ -25,7 +25,7 @@ export type ConfusionMatrix = [
 ];
 
 /**
- * A vendor-neutral JSON interchange format for QPU calibration and characterization data, version 0.1.
+ * A vendor-neutral JSON interchange format for QPU calibration and characterization data, version 0.2.
  */
 export interface OqCalDeviceCalibrationDocument {
   "oq-cal": Header;

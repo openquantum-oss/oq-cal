@@ -220,6 +220,38 @@ describe("semantic checks", () => {
     ).toBe(true);
   });
 
+  it("native_gates duplicate unordered pair type is an error", () => {
+    const data = nativeDoc({
+      qubit_types: [
+        { type: "a", qubits: ["$0"], gates: [{ name: "x" }] },
+        { type: "b", qubits: ["$1"], gates: [{ name: "x" }] },
+      ],
+      pair_types: [
+        { types: ["a", "b"], gates: [{ name: "cz" }] },
+        { types: ["b", "a"], gates: [{ name: "cr" }] },
+      ],
+    });
+    const errs = errors(validate(data));
+    expect(errs.map((e) => e.path)).toEqual(["native_gates/pair_types/1/types"]);
+    expect(errs[0]!.code).toBe("native_gates_duplicate_pair_type");
+  });
+
+  it("enabled pair using a disabled qubit is an error", () => {
+    const data = {
+      ...base,
+      device: {
+        id: "x",
+        num_qubits: 3,
+        enabled_qubits: ["$0", "$1"],
+        coupling_map: [["$0", "$1"], ["$1", "$2"]],
+        enabled_qubit_pairs: [["$0", "$1"], ["$1", "$2"]],
+      },
+    };
+    const errs = errors(validate(data));
+    expect(errs.map((e) => e.path)).toEqual(["device/enabled_qubit_pairs/1"]);
+    expect(errs[0]!.code).toBe("enabled_pair_qubit_not_enabled");
+  });
+
   it("native_gates duration must be SI", () => {
     const data = nativeDoc({
       qubit_types: [{ type: "a", qubits: ["$0"], gates: [{ name: "x", duration: { value: 40, unit: "ns" } }] }],

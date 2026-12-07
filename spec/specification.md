@@ -1,10 +1,11 @@
-# Open Quantum Calibration Standard (oq-cal): Specification, version 0.1
+# Open Quantum Calibration Standard (oq-cal): Specification, version 0.2
 
-**Spec version:** 0.1 · **Schema:** `spec/schema/oq-cal-0.1.schema.json`
+**Spec version:** 0.2 · **Schema:** `spec/schema/oq-cal-0.2.schema.json`
 (JSON Schema draft 2020-12)
 
 This document is the normative definition of the oq-cal device-calibration interchange
-format, version 0.1. The key words MUST, MUST NOT, REQUIRED, SHOULD, SHOULD NOT, MAY,
+format, version 0.2. Spec 0.1 documents remain valid: 0.2 adds optional fields only.
+The key words MUST, MUST NOT, REQUIRED, SHOULD, SHOULD NOT, MAY,
 and OPTIONAL are to be interpreted as in RFC 2119.
 
 The JSON Schema is the machine-readable authority for structure and types; this prose
@@ -228,11 +229,12 @@ than the bare `$n`, so that the identity a user sees matches the vendor's.
 ### 5.1 `oq-cal` (header)
 
 ```json
-{ "name": "oq-cal.device_calibration", "version": "0.1" }
+{ "name": "oq-cal.device_calibration", "version": "0.2" }
 ```
 
 - `name` MUST be exactly `"oq-cal.device_calibration"`.
-- `version` MUST match `MAJOR.MINOR` (`^[0-9]+\.[0-9]+$`); for this spec, `"0.1"`.
+- `version` MUST match `MAJOR.MINOR` (`^[0-9]+\.[0-9]+$`); for this spec, `"0.2"`.
+  A document that declares `"0.1"` remains valid under this schema.
 - The header MUST NOT carry additional members.
 
 ### 5.2 `device`
@@ -276,7 +278,8 @@ the device does not offer today is omitted from `enabled_qubit_pairs`, never rem
 from `coupling_map`. A pair may be disabled while both of its qubits are enabled (for
 example, an uncalibrated two-qubit gate). Every entry MUST also appear in `coupling_map`
 when `coupling_map` is present, and uses the same direction convention: undirected
-source evidence is emitted in both directions. Producers SHOULD emit
+source evidence is emitted in both directions. When `enabled_qubits` is also present,
+every qubit in an enabled pair MUST appear in `enabled_qubits`. Producers SHOULD emit
 `enabled_qubit_pairs` when the source distinguishes pair usability, and SHOULD leave
 it absent when it does not (absence means "not stated", not "all disabled"). A
 disabled pair may still carry `gates` entries with its last measured values; the two
@@ -407,7 +410,7 @@ whose qubits all support the same gates declares a single type.
 | `qubit_types[*].qubits` | yes | Array of `$n` belonging to this type. A qubit belongs to at most one type. |
 | `qubit_types[*].gates` | yes | Array of native gates (below) supported by every qubit of this type. |
 | `pair_types` | no | Array of qubit-type pairs. |
-| `pair_types[*].types` | yes | Two type names from `qubit_types`. Order does not matter. |
+| `pair_types[*].types` | yes | Two type names from `qubit_types`. Order does not matter. The unordered pair is unique. |
 | `pair_types[*].gates` | yes | Array of native two-qubit gates (below). |
 
 A **native gate** is `{ "name": <string>, "duration": <datum> }`. `name` follows §9.
@@ -422,8 +425,9 @@ type combination has no `pair_types` entry has no declared native two-qubit gate
 `native_gates` is a declaration of capability. It is independent of `gates`, which
 carries measured values: a native gate need not have a `gates` entry (for example an
 unbenchmarked virtual `rz`), and a per-instance `gates[*].duration`, when present,
-takes precedence over the nominal duration for that instance. Whether a qubit or pair
-is currently offered is stated by `device.enabled_qubits` (§5.2), not here.
+takes precedence over the nominal duration for that instance. Whether a qubit is
+currently offered is stated by `device.enabled_qubits`, and whether a pair is
+currently offered is stated by `device.enabled_qubit_pairs` (§5.2), not here.
 
 ## 8. `defcals`
 
@@ -484,15 +488,21 @@ and controller wiring stay in `extensions` rather than in standardized fields.
 
 A conforming validator performs two layers:
 
-1. **Schema validation** against `spec/schema/oq-cal-0.1.schema.json` (draft 2020-12).
+1. **Schema validation** against `spec/schema/oq-cal-0.2.schema.json` (draft 2020-12).
+   The reference validator uses that schema. It accepts a document that declares
+   `0.1`, because 0.2 only adds optional fields. `spec/schema/oq-cal-0.1.schema.json`
+   remains the published schema for spec 0.1.
 2. **Semantic validation** of the rules the schema cannot express:
    - units are SI-canonical (§3);
    - every `$n` reference is well-formed and, when `device.num_qubits` is present,
      `< device.num_qubits` (§4);
    - every `device.enabled_qubit_pairs` entry appears in `device.coupling_map` when
      `coupling_map` is present (§5.2);
-   - in `native_gates`, type names are unique, a qubit belongs to at most one type, and
-     every `pair_types[*].types` entry names a declared type (§7.5);
+   - when `enabled_qubits` is present, every qubit of an enabled pair is in that
+     list (§5.2);
+   - in `native_gates`, type names are unique, a qubit belongs to at most one type,
+     every `pair_types[*].types` entry names a declared type, and a type pair is
+     unique ignoring order (§7.5);
    - confusion-matrix rows sum to ~1 (§7.3);
    - `std_error` does not co-occur with `err_minus`/`err_plus`, and the asymmetric
      pair is complete (§2);

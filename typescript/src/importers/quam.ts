@@ -42,19 +42,90 @@ function couplingMap(pairs: Set<string>): string[][] {
   return tuples.map(([i, j]) => [`$${i}`, `$${j}`]);
 }
 
-// Resolve an absolute "#/..." reference against root; tolerate failure.
-function resolve(root: Obj, value: unknown): unknown {
-  if (!(typeof value === "string" && value.startsWith("#/"))) return value;
-  const path = value.slice(2).split("/");
-  let node: unknown = root;
-  for (const part of path) {
-    if (isObj(node) && part in node) {
-      node = node[part];
-    } else {
-      return null;
+function isRef(value: unknown): value is string {
+  return (
+    typeof value === "string" &&
+    (value.startsWith("#../") || value.startsWith("#./") || value.startsWith("#/"))
+  );
+}
+
+function parentIndex(root: unknown): Map<object, object | null> {
+  const parents = new Map<object, object | null>();
+  const walk = (node: unknown, parent: object | null): void => {
+    if (!isObj(node) && !Array.isArray(node)) return;
+    parents.set(node, parent);
+    const children = Array.isArray(node) ? node : Object.values(node);
+    for (const child of children) {
+      if (isObj(child) || Array.isArray(child)) walk(child, node);
     }
+  };
+  walk(root, null);
+  return parents;
+}
+
+function child(node: unknown, part: string, parents: Map<object, object | null>): unknown {
+  if (node == null) return null;
+  if (part === "" || part === ".") return node;
+  if (part === "..") return parents.get(node as object) ?? null;
+  if (isObj(node) && part in node) return node[part];
+  if (Array.isArray(node) && /^[0-9]+$/.test(part)) {
+    const index = Number(part);
+    return index < node.length ? node[index] : null;
   }
-  return node;
+  return null;
+}
+
+function walk(
+  node: unknown,
+  path: string,
+  parents: Map<object, object | null>,
+): [unknown, object | null] {
+  if (node == null) return [null, null];
+  if (path === "") return [node, parents.get(node as object) ?? null];
+  let holder: object | null = null;
+  for (const part of path.split("/")) {
+    if (part === "" || part === ".") continue;
+    if (part === "..") {
+      const parent = parents.get(node as object) ?? null;
+      holder = parent == null ? null : (parents.get(parent) ?? null);
+      node = parent;
+    } else {
+      holder = (isObj(node) || Array.isArray(node) ? node : null) as object | null;
+      node = child(node, part, parents);
+    }
+    if (node == null) return [null, null];
+  }
+  return [node, holder];
+}
+
+function makeResolve(root: Obj, parents: Map<object, object | null>) {
+  return (value: unknown, container: object): unknown => {
+    const seen = new Set<string>();
+    while (isRef(value)) {
+      if (seen.has(value)) return null;
+      seen.add(value);
+      let base: unknown;
+      let path: string;
+      if (value.startsWith("#../")) {
+        base = parents.get(container) ?? null;
+        path = value.slice(4);
+      } else if (value.startsWith("#./")) {
+        base = container;
+        path = value.slice(3);
+      } else {
+        base = root;
+        path = value.slice(2);
+      }
+      let [nxt, holder] = walk(base, path, parents);
+      if (nxt == null && value.startsWith("#./")) {
+        [nxt, holder] = walk(parents.get(container) ?? null, path, parents);
+      }
+      if (nxt == null) return null;
+      value = nxt;
+      container = (holder ?? (isObj(base) || Array.isArray(base) ? base : container)) as object;
+    }
+    return value;
+  };
 }
 
 function getCi(d: Obj, ...names: string[]): unknown {
@@ -114,24 +185,115 @@ function pulseParams(pulse: Obj, secondsPerSampleValue: number): Obj {
   return p;
 }
 
-function extractDefcals(comp: Obj, ref: string, root: Obj): Obj[] {
+const METRIC_KEYS = [
+  "average_gate_fidelity",
+  "process_fidelity",
+  "state_fidelity",
+  "readout_fidelity",
+];
+const METRICISH = new Set([...METRIC_KEYS, "rb", "xeb"]);
+
+function asFloat(raw: unknown): number | undefined {
+  return typeof raw === "number" && Number.isFinite(raw) ? raw : undefined;
+}
+
+function gateName(raw: string): string {
+  return PULSE_GATE[raw.toLowerCase()] ?? raw.toLowerCase();
+}
+
+function fidelityDatum(raw: unknown): Obj | undefined {
+  const number = asFloat(raw);
+  if (number !== undefined) return { value: number, unit: "dimensionless" };
+  if (!isObj(raw)) return undefined;
+  for (const key of METRIC_KEYS) {
+    const found = asFloat(getCi(raw, key));
+    if (found !== undefined) return { value: found, unit: "dimensionless", metric: key };
+  }
+  for (const [key, val] of Object.entries(raw)) {
+    const found = asFloat(val);
+    if (found !== undefined) return { value: found, unit: "dimensionless", method: key };
+  }
+  return undefined;
+}
+
+function gatesFromFidelity(raw: unknown, qubits: string[], defaultGate?: string): Obj[] {
+  if (isObj(raw) && Object.keys(raw).length > 0 && !Object.keys(raw).every((k) => METRICISH.has(k.toLowerCase()))) {
+    const entries: Obj[] = [];
+    for (const [key, val] of Object.entries(raw)) {
+      const datum = fidelityDatum(val);
+      if (datum === undefined) continue;
+      entries.push({ name: gateName(key), qubits: [...qubits], fidelity: datum });
+    }
+    return entries;
+  }
+  if (defaultGate === undefined) return [];
+  const datum = fidelityDatum(raw);
+  if (datum === undefined) return [];
+  return [{ name: gateName(defaultGate), qubits: [...qubits], fidelity: datum }];
+}
+
+function confusionMatrix(raw: unknown): number[][] | undefined {
+  if (!Array.isArray(raw) || raw.length === 0) return undefined;
+  const rows: number[][] = [];
+  for (const row of raw) {
+    if (!Array.isArray(row) || row.length === 0) return undefined;
+    const parsed: number[] = [];
+    for (const item of row) {
+      const number = asFloat(item);
+      if (number === undefined) return undefined;
+      parsed.push(number);
+    }
+    rows.push(parsed);
+  }
+  return rows;
+}
+
+type Resolve = (value: unknown, container: object) => unknown;
+
+function opsDefcals(
+  ops: unknown,
+  refs: string[],
+  rateNodes: unknown[],
+  resolve: Resolve,
+  recognizedOnly: boolean,
+): Obj[] {
+  if (!isObj(ops)) return [];
+  const found: Obj[] = [];
+  for (const [opName, rawPulse] of Object.entries(ops)) {
+    const pulse = resolve(rawPulse, ops);
+    if (!isObj(pulse)) continue;
+    const mapped = PULSE_GATE[opName.toLowerCase()];
+    if (mapped === undefined && recognizedOnly) continue;
+    const gate = mapped ?? opName.toLowerCase();
+    let played: Obj = pulse;
+    for (const pulseKey of ["flux_pulse_qubit", "pulse"]) {
+      if (!(pulseKey in pulse)) continue;
+      const candidate = resolve(pulse[pulseKey], pulse);
+      if (isObj(candidate)) {
+        played = candidate;
+        break;
+      }
+    }
+    const params = pulseParams(played, secondsPerSample(played, pulse, ...rateNodes));
+    const dc: Obj = { gate, qubits: [...refs] };
+    if (Object.keys(params).length > 0) dc.params = params;
+    found.push(dc);
+  }
+  return found;
+}
+
+function extractDefcals(comp: Obj, ref: string, resolve: Resolve, root: Obj): Obj[] {
   const defcals: Obj[] = [];
   for (const chanKey of ["xy", "resonator", "z", "drive"]) {
-    const chan = resolve(root, comp[chanKey]);
+    const chan = resolve(comp[chanKey], comp);
     if (!isObj(chan)) continue;
-    const ops = chan.operations;
-    if (!isObj(ops)) continue;
-    for (const [opName, rawPulse] of Object.entries(ops)) {
-      const pulse = resolve(root, rawPulse);
-      if (!isObj(pulse)) continue;
-      const gate = PULSE_GATE[opName.toLowerCase()];
-      if (gate === undefined) continue;
-      const params = pulseParams(pulse, secondsPerSample(pulse, chan, comp, root));
-      const dc: Obj = { gate, qubits: [ref] };
-      if (Object.keys(params).length > 0) dc.params = params;
-      defcals.push(dc);
-    }
+    let ops: unknown = chan.operations;
+    if (typeof ops === "string") ops = resolve(ops, chan);
+    defcals.push(...opsDefcals(ops, [ref], [chan, comp, root], resolve, true));
   }
+  let macros: unknown = comp.macros;
+  if (typeof macros === "string") macros = resolve(macros, comp);
+  defcals.push(...opsDefcals(macros, [ref], [comp, root], resolve, true));
   return defcals;
 }
 
@@ -142,6 +304,8 @@ export interface QuamOptions {
   model?: string;
   capturedAt?: string;
   snapshotId?: string;
+  // Copy the source tree into extensions.quam. Off by default.
+  preserveSource?: boolean;
 }
 
 export function fromQuamState(
@@ -149,6 +313,8 @@ export function fromQuamState(
   opts: QuamOptions = {},
 ): OqCalDocument {
   const root = payload as Obj;
+  const parents = parentIndex(root);
+  const resolve = makeResolve(root, parents);
 
   // Locate the qubit container.
   let qubitContainer: Obj = {};
@@ -186,7 +352,7 @@ export function fromQuamState(
   const refToLabel: Record<string, string> = {};
   const qubits: Record<string, Obj> = {};
   const defcals: Obj[] = [];
-  // Keep identity map from component object -> name for pair resolution.
+  const gates: Obj[] = [];
   const nodeToName = new Map<Obj, string>();
 
   items.forEach(([name, comp], i) => {
@@ -196,17 +362,27 @@ export function fromQuamState(
     nodeToName.set(comp, name);
 
     const qp = extractQubit(comp);
+    const resonator = resolve(comp.resonator ?? comp.rr, comp);
+    if (isObj(resonator)) {
+      const matrix = confusionMatrix(resonator.confusion_matrix);
+      if (matrix !== undefined) qp.readout = { confusion_matrix: matrix };
+    }
     if (Object.keys(qp).length > 0) qubits[ref] = qp;
-    defcals.push(...extractDefcals(comp, ref, root));
+    defcals.push(...extractDefcals(comp, ref, resolve, root));
+    gates.push(...gatesFromFidelity(comp.gate_fidelity, [ref]));
   });
 
-  // qubit_pairs -> two-qubit defcals.
   const pairs = root.qubit_pairs;
+  const activePairNames = Array.isArray(root.active_qubit_pair_names)
+    ? new Set(root.active_qubit_pair_names.filter((name): name is string => typeof name === "string"))
+    : new Set<string>();
+  const enabledPairs: string[][] = [];
+  const pairEvidence = new Set<string>();
   if (isObj(pairs)) {
-    for (const pair of Object.values(pairs)) {
+    for (const [pname, pair] of Object.entries(pairs)) {
       if (!isObj(pair)) continue;
-      const ctrl = resolve(root, pair.qubit_control);
-      const tgt = resolve(root, pair.qubit_target);
+      const ctrl = resolve(pair.qubit_control, pair);
+      const tgt = resolve(pair.qubit_target, pair);
       const refs: string[] = [];
       for (const node of [ctrl, tgt]) {
         if (isObj(node)) {
@@ -214,28 +390,34 @@ export function fromQuamState(
           if (nm !== undefined) refs.push(nameToRef[nm]!);
         }
       }
-      const coupler = resolve(root, pair.coupler);
-      if (isObj(coupler) && refs.length === 2) {
-        const ops = coupler.operations;
-        if (isObj(ops)) {
-          for (const [opName, rawPulse] of Object.entries(ops)) {
-            const pulse = resolve(root, rawPulse);
-            if (!isObj(pulse)) continue;
-            const gate = PULSE_GATE[opName.toLowerCase()] ?? opName.toLowerCase();
-            const params = pulseParams(pulse, secondsPerSample(pulse, coupler, root));
-            const dc: Obj = { gate, qubits: refs };
-            if (Object.keys(params).length > 0) dc.params = params;
-            defcals.push(dc);
-          }
+      if (refs.length !== 2) continue;
+      const before = defcals.length;
+      const coupler = resolve(pair.coupler, pair);
+      if (isObj(coupler)) {
+        let ops: unknown = coupler.operations;
+        if (typeof ops === "string") ops = resolve(ops, coupler);
+        defcals.push(...opsDefcals(ops, refs, [coupler, root], resolve, false));
+      }
+      let macros: unknown = pair.macros;
+      if (typeof macros === "string") macros = resolve(macros, pair);
+      defcals.push(...opsDefcals(macros, refs, [pair, root], resolve, false));
+      if (isObj(macros)) {
+        for (const [opName, macro] of Object.entries(macros)) {
+          const resolved = resolve(macro, macros);
+          gates.push(...gatesFromFidelity(isObj(resolved) ? resolved.fidelity : undefined, refs, opName));
+          gates.push(...gatesFromFidelity(isObj(resolved) ? resolved.gate_fidelity : undefined, refs, opName));
         }
       }
+      gates.push(...gatesFromFidelity(pair.gate_fidelity, refs));
+      if (defcals.length > before || isObj(macros) || activePairNames.has(pname)) {
+        pairEvidence.add(`${parseInt(refs[0]!.slice(1), 10)},${parseInt(refs[1]!.slice(1), 10)}`);
+      }
+      if (activePairNames.has(pname)) enabledPairs.push([...refs]);
     }
   }
 
   const numQubits = items.length;
 
-  // coupling_map from the two-qubit evidence actually extracted (2q defcals).
-  const pairEvidence = new Set<string>();
   for (const dc of defcals) {
     const dcq = dc.qubits as string[];
     if (dcq.length === 2) {
@@ -253,9 +435,26 @@ export function fromQuamState(
   if (opts.vendor !== undefined) device.vendor = opts.vendor;
   if (opts.model !== undefined) device.model = opts.model;
   if (Object.keys(refToLabel).length > 0) device.qubit_labels = refToLabel;
+  if (Array.isArray(root.active_qubit_names)) {
+    const enabled = root.active_qubit_names.filter((name): name is string => typeof name === "string" && name in nameToRef).map((name) => nameToRef[name]!);
+    // An offered pair is not valid unless both of its qubits are offered.
+    if (enabled.length > 0 && enabledPairs.length > 0) {
+      const seen = new Set(enabled);
+      for (const pair of enabledPairs) {
+        for (const ref of pair) {
+          if (!seen.has(ref)) {
+            enabled.push(ref);
+            seen.add(ref);
+          }
+        }
+      }
+    }
+    if (enabled.length > 0) device.enabled_qubits = enabled;
+  }
   if (pairEvidence.size > 0) device.coupling_map = couplingMap(pairEvidence);
+  if (enabledPairs.length > 0) device.enabled_qubit_pairs = enabledPairs;
   const deviceOrdered: Obj = {};
-  for (const key of ["id", "vendor", "model", "num_qubits", "qubit_labels", "coupling_map"]) {
+  for (const key of ["id", "vendor", "model", "num_qubits", "qubit_labels", "enabled_qubits", "coupling_map", "enabled_qubit_pairs"]) {
     if (key in device) deviceOrdered[key] = device[key];
   }
 
@@ -264,13 +463,14 @@ export function fromQuamState(
   if (opts.snapshotId !== undefined) snapshot.id = opts.snapshotId;
 
   const doc: Obj = {
-    "oq-cal": { name: "oq-cal.device_calibration", version: "0.1" },
+    "oq-cal": { name: "oq-cal.device_calibration", version: "0.2" },
     device: deviceOrdered,
     snapshot,
   };
   if (Object.keys(qubits).length > 0) doc.qubits = qubits;
+  if (gates.length > 0) doc.gates = gates;
   if (defcals.length > 0) doc.defcals = defcals;
-  doc.extensions = { quam: payload };
+  if (opts.preserveSource) doc.extensions = { quam: payload };
 
   return doc as unknown as OqCalDocument;
 }

@@ -5,7 +5,7 @@ format for QPU calibration and characterization data. It reads and writes the sa
 documents as the Python reference library and passes the same cross-language
 conformance suite.
 
-> **Version 0.1.1.** Spec version `0.1`. Not published to npm; build it from this directory.
+> **Version 0.2.0.** Spec version `0.2`. Not published to npm; build it from this directory.
 
 ## Install
 
@@ -77,7 +77,7 @@ interface ValidationIssue {
 
 `src/generated/schema.ts` (TypeScript types) and `src/generated/schema.json` (the runtime
 schema used by `validate`) are both generated from the canonical
-`spec/schema/oq-cal-0.1.schema.json`:
+`spec/schema/oq-cal-0.2.schema.json`:
 
 ```bash
 npm run generate

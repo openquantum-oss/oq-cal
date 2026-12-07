@@ -1,6 +1,6 @@
-"""Pydantic v2 models for the oq-cal v0.1 calibration interchange format.
+"""Pydantic v2 models for the oq-cal v0.2 calibration interchange format.
 
-These models mirror ``spec/schema/oq-cal-0.1.schema.json``. Parse with
+These models mirror ``spec/schema/oq-cal-0.2.schema.json``. Parse with
 :meth:`OqCalDocument.model_validate_json` and serialise with
 :meth:`OqCalDocument.model_dump_json`.
 

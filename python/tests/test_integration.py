@@ -177,7 +177,7 @@ def test_cli_convert_every_braket_fixture(runner, tmp_path, name):
     assert r.exit_code == 0, r.output
     assert out.exists()
     data = json.loads(out.read_text())
-    assert data["oq-cal"]["version"] == "0.1"
+    assert data["oq-cal"]["version"] == "0.2"
     # validate the written document through the CLI too
     rv = runner.invoke(main, ["validate", str(out)])
     assert rv.exit_code == 0, rv.output

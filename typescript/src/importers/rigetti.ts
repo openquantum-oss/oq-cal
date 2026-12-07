@@ -247,7 +247,7 @@ export function fromBraketRigetti(payload: object, opts: RigettiOptions = {}): O
   const doc: Obj = isObj(standardized)
     ? (fromBraketStandardized(shiftStandardized(standardized, shift)) as unknown as Obj)
     : {
-        "oq-cal": { name: "oq-cal.device_calibration", version: "0.1" },
+        "oq-cal": { name: "oq-cal.device_calibration", version: "0.2" },
         device: { id: "braket-device" },
         snapshot: { source: "aws-braket" },
       };

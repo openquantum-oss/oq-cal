@@ -5,7 +5,7 @@ so Node and browser tooling can produce and consume oq-cal documents without a P
 runtime. It is checked against the cross-language [conformance vectors](conformance.md), so
 identical inputs produce structurally identical documents in both languages.
 
-**Version 0.1.1.** The package is not on npm. Build it from `typescript/` in this repository.
+**Version 0.2.0.** The package is not on npm. Build it from `typescript/` in this repository.
 
 ## Package
 
@@ -13,7 +13,7 @@ identical inputs produce structurally identical documents in both languages.
 |---|---|
 | Name | `@openquantum-oss/oq-cal` |
 | Module system | ESM |
-| Node | >= 18 |
+| Node | >= 20 |
 
 ```bash
 cd typescript

@@ -179,4 +179,50 @@ describe("quam sample rate", () => {
     });
     expect(doc.defcals?.[0]?.params?.duration_s).toBeCloseTo(16e-9, 15);
   });
+
+  it("reads builder macros, relative pulses, and does not keep the source tree", () => {
+    const doc = fromQuamState({
+      active_qubit_names: ["q1"],
+      active_qubit_pair_names: ["q1_q2"],
+      qubits: {
+        q1: {
+          __class__: "lab.Transmon",
+          id: 1,
+          gate_fidelity: { x180: 0.999 },
+          xy: {
+            operations: { x180: "#./x180_DragCosine" },
+            x180_DragCosine: { amplitude: 0.2, length: 40 },
+          },
+          resonator: { confusion_matrix: [[0.97, 0.03], [0.04, 0.96]] },
+        },
+        q2: { __class__: "lab.Transmon", id: 2 },
+      },
+      qubit_pairs: {
+        q1_q2: {
+          qubit_control: "#/qubits/q1",
+          qubit_target: "#/qubits/q2",
+          macros: {
+            CZ: {
+              fidelity: { average_gate_fidelity: 0.991 },
+              flux_pulse_qubit: { amplitude: 0.4, length: 48 },
+            },
+          },
+        },
+      },
+    });
+    expect(doc["oq-cal"].version).toBe("0.2");
+    expect(doc.extensions).toBeUndefined();
+    expect(doc.device.enabled_qubits).toEqual(["$0", "$1"]);
+    expect(doc.device.enabled_qubit_pairs).toEqual([["$0", "$1"]]);
+    expect(doc.device.coupling_map).toEqual([
+      ["$0", "$1"],
+      ["$1", "$0"],
+    ]);
+    const x = doc.defcals?.find((d) => d.gate === "x");
+    expect(x?.params?.duration_s).toBeCloseTo(40e-9, 15);
+    expect(doc.qubits?.$0?.readout?.confusion_matrix?.[0]).toEqual([0.97, 0.03]);
+    const cz = doc.gates?.find((g) => g.name === "cz");
+    expect(cz?.fidelity?.metric).toBe("average_gate_fidelity");
+    expect(cz?.fidelity?.value).toBeCloseTo(0.991, 12);
+  });
 });

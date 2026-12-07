@@ -5,7 +5,7 @@ characterization data: coherence times, gate and readout fidelities, frequencies
 confusion matrices, and pulse-level parameters. It ships with a reference Python library
 and a TypeScript port, with converters to and from the formats in common use today.
 
-**Version 0.1.1.** Each document carries spec version `0.1`.
+**Version 0.2.0.** Each document carries spec version `0.2`.
 
 [Get started](guides/getting-started.md){ .md-button .md-button--primary }
 [Read the spec](spec/introduction.md){ .md-button }
@@ -15,7 +15,7 @@ and a TypeScript port, with converters to and from the formats in common use tod
 
 ```json
 {
-  "oq-cal": { "name": "oq-cal.device_calibration", "version": "0.1" },
+  "oq-cal": { "name": "oq-cal.device_calibration", "version": "0.2" },
   "device": {
     "id": "synthetic:acme.transmon-2",
     "vendor": "Acme",
@@ -66,7 +66,7 @@ optional error bars, `median`, `method`, and `status`. Only `oq-cal`, `device`, 
 |---|:---:|:---:|---|
 | Braket standardized device properties (v1, v3) | ✅ | ✅ | unit normalization (µs→s, `"fraction"`→dimensionless); directional readout errors → confusion matrix; protocol aggregates (e.g. `Two_Qubit_Clifford`) → benchmarks, not gates |
 | Boulder Opal (Q-CTRL) snapshot | ✅ | — | components / classifiers / defcals; mixed bare-float and structured values |
-| QUAM `state.json` (QUAlibrate) | ✅ | — | duck-typed extraction; full source tree preserved under `extensions` |
+| QUAM `state.json` (QUAlibrate) | ✅ | — | duck-typed extraction; the source tree is omitted unless `preserve_source` is set |
 | IBM `BackendProperties` JSON | ✅ | — | µs/ns/GHz → base SI; `readout_error` → assignment-error benchmark; full source preserved under `extensions` |
 | Rigetti device capabilities (Braket) | ✅ | ✅ | dispatched automatically by the `braket` converter on the Rigetti schema |
 | Qiskit `Target` | ✅ | ✅ | export turns any oq-cal doc into a transpiler target |
@@ -81,7 +81,7 @@ optional error bars, `median`, `method`, and `status`. Only `oq-cal`, `device`, 
 
 -   :material-file-document: **[Specification](spec/introduction.md)**
 
-    The normative v0.1 spec and the JSON Schema.
+    The normative v0.2 spec and the JSON Schema.
 
 -   :material-swap-horizontal: **[Converting guides](guides/converting-braket.md)**
 

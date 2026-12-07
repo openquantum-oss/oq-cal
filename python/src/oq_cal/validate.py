@@ -8,8 +8,9 @@ The semantic layer enforces rules the JSON Schema cannot express cleanly:
   * units are SI-canonical (``s``, ``Hz``, ``dimensionless``);
   * ``$n`` qubit references stay within ``device.num_qubits``;
   * ``device.enabled_qubit_pairs`` entries appear in ``device.coupling_map``;
-  * ``native_gates`` type names are unique, each qubit has at most one type, and
-    pair types name declared types;
+  * an enabled pair's qubits are in ``enabled_qubits`` when that field is present;
+  * ``native_gates`` type names are unique, each qubit has at most one type,
+    pair types name declared types, and a type pair is unique ignoring order;
   * confusion-matrix rows sum to ~1;
   * ``err_minus``/``err_plus`` are paired;
   * ``std_error`` never appears alongside ``err_minus``/``err_plus``.
@@ -51,14 +52,14 @@ def load_schema() -> dict[str, Any]:
     """Load the bundled oq-cal JSON Schema."""
     # Prefer the packaged copy (installed wheel); fall back to the repo tree.
     try:
-        ref = resources.files("oq_cal").joinpath("_schema/oq-cal-0.1.schema.json")
+        ref = resources.files("oq_cal").joinpath("_schema/oq-cal-0.2.schema.json")
         return json.loads(ref.read_text(encoding="utf-8"))
     except (FileNotFoundError, ModuleNotFoundError, AttributeError):
         pass
     # validate.py lives at python/src/oq_cal/validate.py, so parents[3] is the
     # repository root. parents[2] is python/ and does not contain spec/.
     repo_schema = (
-        Path(__file__).resolve().parents[3] / "spec" / "schema" / "oq-cal-0.1.schema.json"
+        Path(__file__).resolve().parents[3] / "spec" / "schema" / "oq-cal-0.2.schema.json"
     )
     return json.loads(repo_schema.read_text(encoding="utf-8"))
 
@@ -143,6 +144,21 @@ def _semantic_issues(data: dict[str, Any]) -> list[ValidationIssue]:
                             "error",
                             f"device/enabled_qubit_pairs/{i}",
                             f"enabled pair {pair} is not in coupling_map",
+                        )
+                    )
+        enabled = device.get("enabled_qubits")
+        if isinstance(enabled, list) and isinstance(enabled_pairs, list):
+            allowed = set(enabled)
+            for i, pair in enumerate(enabled_pairs):
+                if not isinstance(pair, list):
+                    continue
+                missing = next((ref for ref in pair if ref not in allowed), None)
+                if missing is not None:
+                    issues.append(
+                        ValidationIssue(
+                            "error",
+                            f"device/enabled_qubit_pairs/{i}",
+                            f"enabled pair {pair} uses qubit {missing}, which is not in enabled_qubits",
                         )
                     )
 
@@ -288,10 +304,25 @@ def _native_gate_issues(data: dict[str, Any]):
                 )
             else:
                 owner[ref] = name
+    seen_pairs: set[tuple[str, str]] = set()
     for i, ptype in enumerate(native.get("pair_types", []) or []):
         if not isinstance(ptype, dict):
             continue
-        for j, name in enumerate(ptype.get("types", []) or []):
+        types = ptype.get("types") or []
+        if (
+            isinstance(types, list)
+            and len(types) == 2
+            and all(isinstance(name, str) for name in types)
+        ):
+            key = (types[0], types[1]) if types[0] <= types[1] else (types[1], types[0])
+            if key in seen_pairs:
+                yield (
+                    f"native_gates/pair_types/{i}/types",
+                    f"duplicate qubit-type pair {list(key)!r}",
+                )
+            else:
+                seen_pairs.add(key)
+        for j, name in enumerate(types if isinstance(types, list) else []):
             if name not in declared:
                 yield f"native_gates/pair_types/{i}/types/{j}", f"unknown qubit type {name!r}"
 

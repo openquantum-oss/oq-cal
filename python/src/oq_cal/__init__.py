@@ -40,8 +40,8 @@ from .registry import (
 )
 from .validate import ValidationIssue, validate
 
-SPEC_VERSION = "0.1"
-__version__ = "0.1.1"
+SPEC_VERSION = "0.2"
+__version__ = "0.2.0"
 
 __all__ = [
     "Aggregates",

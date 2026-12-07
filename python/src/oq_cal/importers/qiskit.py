@@ -142,7 +142,7 @@ def from_qiskit_target(
     )
 
     doc = OqCalDocument(
-        oq_cal=Header(version="0.1"),
+        oq_cal=Header(version="0.2"),
         device=device,
         snapshot=snapshot,
     )

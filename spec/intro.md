@@ -85,9 +85,9 @@ Qiskit `Target` and used to schedule and route circuits against live calibration
 
 The **spec version** is independent of the **library version**. The spec version
 appears in every document
-(`"oq-cal": {"name": "oq-cal.device_calibration", "version": "0.1"}`) as `MAJOR.MINOR`.
+(`"oq-cal": {"name": "oq-cal.device_calibration", "version": "0.2"}`) as `MAJOR.MINOR`.
 Minor versions add optional sections and fields in a backward-compatible way: a
-0.1 consumer must tolerate unknown fields (and so the schema and models are
+0.2 consumer must tolerate unknown fields, and a 0.1 document stays valid (and so the schema and models are
 permissive on extra keys outside the required identity header). A major version bump
 signals a breaking change to required structure. The JSON Schema is published per
 spec version under `spec/schema/`.

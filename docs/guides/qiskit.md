@@ -67,12 +67,17 @@ target = to_qiskit_target(doc, broadcast_aggregates=True)
 
 | Aggregate | Broadcast to |
 |---|---|
-| 1q duration + error | a standard single-qubit instruction set on **every** qubit |
-| 2q duration + error | a two-qubit instruction over **every pair in `device.coupling_map`** |
+| 1q duration + error | a standard single-qubit instruction set on **every offered qubit** |
+| 2q duration + error | a two-qubit instruction over **every offered pair** |
 
-When the document has no `coupling_map`, the 2q aggregate is applied to every ordered
+When the document has no `coupling_map` and no `enabled_qubit_pairs`, the 2q aggregate is applied to every ordered
 distinct pair, the all-to-all assumption appropriate for trapped-ion devices. This needs a
 known qubit count, so pair an aggregates-only Braket import with `--opt num_qubits=N`.
+
+`device.enabled_qubits` and `device.enabled_qubit_pairs`, when present, limit the
+instructions that are emitted. A disabled qubit or pair is left off the `Target`.
+When either field is absent, that dimension is not filtered: absence means the
+source did not say which elements are offered.
 
 ## `from_qiskit_target`: the reverse import
 
