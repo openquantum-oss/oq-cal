@@ -8,7 +8,7 @@ list means valid), and the CLI wraps it as `oq-cal validate`.
 
 | Layer | What it checks | Authority |
 |---|---|---|
-| **1. Schema** | structure and types | `spec/schema/oq-cal-0.1.schema.json` (JSON Schema 2020-12) |
+| **1. Schema** | structure and types | `spec/schema/oq-cal-0.2.schema.json` (JSON Schema 2020-12) |
 | **2. Semantic** | rules the schema cannot express | the [normative prose](../spec/specification.md), §11 |
 
 The semantic layer covers:

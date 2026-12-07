@@ -32,7 +32,7 @@ def test_load_schema_falls_back_to_repo_spec(monkeypatch):
     schema = validate_mod.load_schema()
     assert schema["title"] == "oq-cal device calibration document"
     assert "metric" in schema["$defs"]["datum"]["properties"]
-    repo = Path(validate_mod.__file__).resolve().parents[3] / "spec" / "schema" / "oq-cal-0.1.schema.json"
+    repo = Path(validate_mod.__file__).resolve().parents[3] / "spec" / "schema" / "oq-cal-0.2.schema.json"
     assert repo.is_file()
     validate_mod.load_schema.cache_clear()
 
@@ -228,6 +228,41 @@ def test_native_gates_round_trip_through_model(fixtures_dir):
     assert [t.type for t in doc.native_gates.qubit_types] == ["flux-tunable", "fixed-frequency"]
     assert doc.native_gates.pair_types[1].gates[0].name == "cr"
     assert validate(doc) == []
+
+
+def test_native_gates_duplicate_unordered_pair_type_is_error():
+    data = _native_doc(
+        {
+            "qubit_types": [
+                {"type": "a", "qubits": ["$0"], "gates": [{"name": "x"}]},
+                {"type": "b", "qubits": ["$1"], "gates": [{"name": "x"}]},
+            ],
+            "pair_types": [
+                {"types": ["a", "b"], "gates": [{"name": "cz"}]},
+                {"types": ["b", "a"], "gates": [{"name": "cr"}]},
+            ],
+        }
+    )
+    errs = _errors(validate(data))
+    assert [e.path for e in errs] == ["native_gates/pair_types/1/types"]
+    assert "duplicate qubit-type pair" in errs[0].message
+
+
+def test_enabled_pair_qubit_must_be_enabled():
+    data = {
+        "oq-cal": {"name": "oq-cal.device_calibration", "version": "0.2"},
+        "device": {
+            "id": "x",
+            "num_qubits": 3,
+            "enabled_qubits": ["$0", "$1"],
+            "coupling_map": [["$0", "$1"], ["$1", "$2"]],
+            "enabled_qubit_pairs": [["$0", "$1"], ["$1", "$2"]],
+        },
+        "snapshot": {"source": "test"},
+    }
+    errs = _errors(validate(data))
+    assert [e.path for e in errs] == ["device/enabled_qubit_pairs/1"]
+    assert "not in enabled_qubits" in errs[0].message
 
 
 def test_std_error_with_asymmetric_is_error():

@@ -385,7 +385,7 @@ export function fromBraketStandardized(payload: object, opts: BraketOptions = {}
   if (pairEvidence.size > 0) device.coupling_map = couplingMap(pairEvidence);
 
   const doc: Obj = {
-    "oq-cal": { name: "oq-cal.device_calibration", version: "0.1" },
+    "oq-cal": { name: "oq-cal.device_calibration", version: "0.2" },
     device,
     snapshot,
     extensions: { braket: payload },

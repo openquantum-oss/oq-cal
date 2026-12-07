@@ -534,7 +534,7 @@ def from_boulder_opal(
     )
 
     doc = OqCalDocument(
-        oq_cal=Header(version="0.1"),
+        oq_cal=Header(version="0.2"),
         device=device,
         snapshot=snapshot,
         extensions={"boulder_opal": payload},

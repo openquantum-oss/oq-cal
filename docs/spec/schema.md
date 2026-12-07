@@ -8,13 +8,14 @@ bounds, confusion-matrix row sums, error-bar exclusivity), and the schema carrie
 everything structural.
 
 - **Draft:** JSON Schema 2020-12
-- **Spec version:** 0.1
-- **Raw file:** [`spec/schema/oq-cal-0.1.schema.json`](https://github.com/openquantum-oss/oq-cal/blob/main/spec/schema/oq-cal-0.1.schema.json)
+- **Spec version:** 0.2
+- **Raw file:** [`spec/schema/oq-cal-0.2.schema.json`](https://github.com/openquantum-oss/oq-cal/blob/main/spec/schema/oq-cal-0.2.schema.json)
+- **Spec 0.1:** [`spec/schema/oq-cal-0.1.schema.json`](https://github.com/openquantum-oss/oq-cal/blob/main/spec/schema/oq-cal-0.1.schema.json) stays published for that spec version. The reference libraries validate every document against the 0.2 schema, including a document that declares `0.1`.
 
 ## Copies of the schema
 
-`spec/schema/oq-cal-0.1.schema.json` is the schema. The Python library ships a
-byte-identical copy at `python/src/oq_cal/_schema/oq-cal-0.1.schema.json`, and CI
+`spec/schema/oq-cal-0.2.schema.json` is the current schema. The Python library ships a
+byte-identical copy at `python/src/oq_cal/_schema/oq-cal-0.2.schema.json`, and CI
 checks the two with `cmp`. Each spec version publishes its own file. A minor version
 may only add optional fields. A major version ships a new file.
 

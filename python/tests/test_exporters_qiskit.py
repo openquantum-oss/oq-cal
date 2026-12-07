@@ -174,6 +174,57 @@ def test_missing_num_qubits_raises_clear_valueerror():
         to_qiskit_target(doc)
 
 
+def test_enabled_qubits_and_pairs_are_omitted_from_the_target():
+    doc = _load("valid_per_qubit.json")
+    doc.gates.append(doc.gates[0].model_copy(update={"qubits": ["$2"]}))
+    doc.gates.append(doc.gates[1].model_copy(update={"qubits": ["$1", "$2"]}))
+    doc.device.enabled_qubits = ["$0", "$1"]
+    doc.device.enabled_qubit_pairs = [["$0", "$1"]]
+    t = to_qiskit_target(doc)
+    assert t.num_qubits == 8
+    assert len(t.qubit_properties) == 8
+    assert set(t["x"].keys()) == {(0,)}
+    assert set(t["measure"].keys()) == {(0,), (1,)}
+    assert set(t["cz"].keys()) == {(0, 1)}
+    assert set(t["rb"].keys()) == {(0,)}
+    assert set(t["interleaved_rb"].keys()) == {(0, 1)}
+
+    doc.device.enabled_qubits = None
+    doc.device.enabled_qubit_pairs = None
+    opened = to_qiskit_target(doc)
+    assert (2,) in opened["x"]
+    assert (1, 2) in opened["cz"]
+
+    doc.device.enabled_qubits = []
+    doc.device.enabled_qubit_pairs = []
+    closed = to_qiskit_target(doc)
+    assert "x" not in closed.operation_names
+    assert "cz" not in closed.operation_names
+    assert "measure" not in closed.operation_names
+    assert len(closed.qubit_properties) == 8
+
+
+def test_broadcast_respects_enabled_qubits_and_pairs(aggregates_only):
+    aggregates_only.device.enabled_qubits = ["$0", "$1"]
+    aggregates_only.device.enabled_qubit_pairs = [["$0", "$1"]]
+    t = to_qiskit_target(aggregates_only, broadcast_aggregates=True)
+    assert set(t["x"].keys()) == {(0,), (1,)}
+    assert set(t["cz"].keys()) == {(0, 1)}
+    assert t.num_qubits == aggregates_only.device.num_qubits
+
+
+def test_broadcast_drops_coupling_pairs_that_use_a_disabled_qubit(aggregates_only):
+    aggregates_only.device.coupling_map = [
+        ["$0", "$1"],
+        ["$1", "$0"],
+        ["$1", "$2"],
+        ["$2", "$1"],
+    ]
+    aggregates_only.device.enabled_qubits = ["$0", "$1"]
+    t = to_qiskit_target(aggregates_only, broadcast_aggregates=True)
+    assert set(t["cz"].keys()) == {(0, 1), (1, 0)}
+
+
 def test_registered_in_registry():
     from oq_cal import registry
 

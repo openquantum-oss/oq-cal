@@ -1,11 +1,11 @@
 {
   "name": "@openquantum-oss/oq-cal",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "TypeScript reference implementation of the oq-cal device-calibration interchange format (validate, canonical JSON, diff, and converters).",
   "license": "Apache-2.0",
   "type": "module",
   "engines": {
-    "node": ">=18"
+    "node": ">=20"
   },
   "exports": {
     ".": {

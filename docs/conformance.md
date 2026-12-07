@@ -38,7 +38,7 @@ bytes.
 | `kwargs` | keyword arguments forwarded to the importer (e.g. `{"num_qubits": 36}`) |
 | `description` | human-readable summary of what the vector exercises |
 
-## The v0.1 vector set
+## The vector set
 
 The suite covers Braket payloads (IQM, AQT, and IonQ), a fictional Rigetti
 capabilities document, a fictional IBM properties dictionary, plus the Boulder Opal

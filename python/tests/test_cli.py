@@ -40,6 +40,17 @@ def test_validate_valid(runner):
     assert "OK" in r.output
 
 
+def test_click_is_a_runtime_dependency():
+    # tomllib is 3.11+. This test also runs on 3.10, so read the dependencies table directly.
+    import re
+
+    text = (Path(__file__).resolve().parents[1] / "pyproject.toml").read_text()
+    match = re.search(r"(?m)^dependencies = \[(.*?)\]", text, re.S)
+    assert match is not None
+    deps = re.findall(r'"([^"]+)"', match.group(1))
+    assert any(dep.startswith("click") for dep in deps)
+
+
 def test_validate_invalid(runner):
     r = runner.invoke(main, ["validate", str(FIXTURES / "invalid_non_si_unit.json")])
     assert r.exit_code == 1

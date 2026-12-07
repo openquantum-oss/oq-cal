@@ -9,8 +9,9 @@ amp/length/DRAG) to extract a useful oq-cal document.
 The importer is deliberately duck-typed and tolerant: field names vary across
 labs' custom components, so recognition is case-insensitive and best-effort, and
 missing fields are simply skipped. It never raises on a thin tree. A document
-with only the required sections is a valid result. The full tree is preserved under
-``extensions["quam"]``.
+with only the required sections is a valid result. The source tree is not copied
+into ``extensions["quam"]`` unless ``preserve_source`` is true: a QUAM state
+includes wiring and instrument settings that labs treat as sensitive.
 
 **Pulse length:** ``length`` is a sample count. The importer looks for a sample
 rate in hertz (``sampling_rate``, ``sample_rate``, ``clock``,
@@ -29,9 +30,11 @@ from ..models import (
     Datum,
     Defcal,
     Device,
+    GateEntry,
     Header,
     OqCalDocument,
     QubitProperties,
+    Readout,
     Snapshot,
 )
 from ..registry import register_importer
@@ -67,18 +70,100 @@ def _coupling_map(pairs: set[tuple[int, int]]) -> list[list[str]]:
     return [[f"${i}", f"${j}"] for i, j in sorted(directed)]
 
 
-def _resolve(root: dict, value: Any) -> Any:
-    """Resolve an absolute ``#/...`` reference against ``root``; tolerate failure."""
-    if not (isinstance(value, str) and value.startswith("#/")):
-        return value
-    path = value[2:].split("/")
-    node: Any = root
-    for part in path:
-        if isinstance(node, dict) and part in node:
-            node = node[part]
+def _is_ref(value: Any) -> bool:
+    """QUAM references are ``#/`` (absolute), ``#./`` (current), or ``#../`` (parent).
+
+    ``#./`` and ``#../`` also start with ``#/``, so the relative forms are checked
+    first. A check that only looks for ``#/`` treats ``#./x180_DragCosine`` as an
+    absolute path and drops the pulse.
+    """
+    return isinstance(value, str) and (
+        value.startswith("#../") or value.startswith("#./") or value.startswith("#/")
+    )
+
+
+def _parent_index(root: Any) -> dict[int, Any]:
+    """Map each nested dict/list to the container that holds it."""
+    parents: dict[int, Any] = {}
+
+    def walk(node: Any, parent: Any) -> None:
+        if not isinstance(node, (dict, list)):
+            return
+        parents[id(node)] = parent
+        children = node.values() if isinstance(node, dict) else node
+        for child in children:
+            if isinstance(child, (dict, list)):
+                walk(child, node)
+
+    walk(root, None)
+    return parents
+
+
+def _child(node: Any, part: str, parents: dict[int, Any]) -> Any:
+    if node is None:
+        return None
+    if part in ("", "."):
+        return node
+    if part == "..":
+        return parents.get(id(node))
+    if isinstance(node, dict) and part in node:
+        return node[part]
+    if isinstance(node, list) and part.isdigit():
+        index = int(part)
+        if 0 <= index < len(node):
+            return node[index]
+    return None
+
+
+def _walk(node: Any, path: str, parents: dict[int, Any]) -> tuple[Any, Any]:
+    """Return ``(value, container)``. ``container`` is the object that holds ``value``."""
+    if node is None:
+        return None, None
+    if path == "":
+        return node, parents.get(id(node))
+    holder: Any = None
+    for part in path.split("/"):
+        if part in ("", "."):
+            continue
+        if part == "..":
+            parent = parents.get(id(node))
+            holder = parents.get(id(parent)) if parent is not None else None
+            node = parent
         else:
-            return None  # unresolvable (or relative #./ #../) -> skip
-    return node
+            holder = node
+            node = _child(node, part, parents)
+        if node is None:
+            return None, None
+    return node, holder
+
+
+def _resolve(root: Any, value: Any, container: Any, parents: dict[int, Any]) -> Any:
+    """Resolve a QUAM reference, following chains. Unresolvable references return None."""
+    seen: set[str] = set()
+    while _is_ref(value):
+        if value in seen:
+            return None
+        seen.add(value)
+        if value.startswith("#../"):
+            base = parents.get(id(container))
+            path = value[4:]
+        elif value.startswith("#./"):
+            base = container
+            path = value[3:]
+        else:
+            base = root
+            path = value[2:]
+        nxt, holder = _walk(base, path, parents)
+        # `#./name` is the current container. Pulses are often siblings of
+        # `operations`, and serialized trees still use `#./x180_DragCosine`
+        # from inside that dict. If the current container misses it, try the parent.
+        if nxt is None and value.startswith("#./"):
+            nxt, holder = _walk(parents.get(id(container)), path, parents)
+        if nxt is None:
+            return None
+        value = nxt
+        container = holder if isinstance(holder, (dict, list)) else base
+    return value
 
 
 def _get_ci(d: dict, *names: str) -> Any:
@@ -119,6 +204,89 @@ def _is_qubit_like(key: str, value: Any) -> bool:
     return "transmon" in cls or "qubit" in cls
 
 
+_METRIC_KEYS = (
+    "average_gate_fidelity",
+    "process_fidelity",
+    "state_fidelity",
+    "readout_fidelity",
+)
+_METRICISH = {key.lower() for key in _METRIC_KEYS} | {"rb", "xeb"}
+
+
+def _as_float(raw: Any) -> Optional[float]:
+    if isinstance(raw, bool) or not isinstance(raw, (int, float)):
+        return None
+    return float(raw)
+
+
+def _fidelity_datum(raw: Any) -> Optional[Datum]:
+    """A number, or a dict of metric/method names, becomes a dimensionless fidelity."""
+    number = _as_float(raw)
+    if number is not None:
+        return Datum(value=number, unit="dimensionless")
+    if not isinstance(raw, dict):
+        return None
+    for key in _METRIC_KEYS:
+        number = _as_float(_get_ci(raw, key))
+        if number is not None:
+            return Datum(value=number, unit="dimensionless", metric=key)
+    for key, val in raw.items():
+        number = _as_float(val)
+        if number is not None:
+            return Datum(value=number, unit="dimensionless", method=str(key))
+    return None
+
+
+def _gate_name(raw: str) -> str:
+    return _PULSE_GATE.get(raw.lower(), raw.lower())
+
+
+def _gates_from_fidelity(
+    raw: Any, qubits: list[str], default_gate: Optional[str] = None
+) -> list[GateEntry]:
+    """Map ``gate_fidelity`` / ``fidelity``.
+
+    A dict whose keys are gate names (``x180``, ``cz``) yields one entry per key.
+    A bare number, or a dict of metric names (``RB``, ``average_gate_fidelity``),
+    belongs to ``default_gate``.
+    """
+    if isinstance(raw, dict) and raw and not all(
+        str(key).lower() in _METRICISH for key in raw
+    ):
+        entries: list[GateEntry] = []
+        for key, val in raw.items():
+            datum = _fidelity_datum(val)
+            if datum is None:
+                continue
+            entries.append(
+                GateEntry(name=_gate_name(str(key)), qubits=list(qubits), fidelity=datum)
+            )
+        return entries
+    if default_gate is None:
+        return []
+    datum = _fidelity_datum(raw)
+    if datum is None:
+        return []
+    return [GateEntry(name=_gate_name(default_gate), qubits=list(qubits), fidelity=datum)]
+
+
+def _confusion_matrix(raw: Any) -> Optional[list[list[float]]]:
+    if not isinstance(raw, list) or not raw:
+        return None
+    rows: list[list[float]] = []
+    for row in raw:
+        if not isinstance(row, list) or not row:
+            return None
+        parsed: list[float] = []
+        for item in row:
+            number = _as_float(item)
+            if number is None:
+                return None
+            parsed.append(number)
+        rows.append(parsed)
+    return rows
+
+
 def _extract_qubit(comp: dict) -> QubitProperties:
     qp = QubitProperties()
     qp.t1 = _num_datum(_get_ci(comp, "T1", "t1"), "s")
@@ -145,28 +313,58 @@ def _pulse_params(pulse: dict, seconds_per_sample: float) -> dict[str, Any]:
     return p
 
 
-def _extract_defcals(
-    comp: dict, ref: str, root: dict, index_to_ref: dict[int, str]
+def _ops_defcals(
+    ops: Any,
+    refs: list[str],
+    rate_nodes: tuple[Any, ...],
+    resolve,
+    recognized_only: bool,
 ) -> list[Defcal]:
-    """Pull defcals from a qubit's channels/operations (and coupler pairs)."""
+    """Defcals from an operations or macros map. ``resolve(value, container)``."""
+    if not isinstance(ops, dict):
+        return []
+    found: list[Defcal] = []
+    for op_name, pulse in ops.items():
+        pulse = resolve(pulse, ops)
+        if not isinstance(pulse, dict):
+            continue
+        mapped = _PULSE_GATE.get(str(op_name).lower())
+        if mapped is None and recognized_only:
+            continue
+        gate = mapped if mapped is not None else str(op_name).lower()
+        # A macro may point at its pulse instead of being the pulse.
+        played = pulse
+        for pulse_key in ("flux_pulse_qubit", "pulse"):
+            if pulse_key not in pulse:
+                continue
+            candidate = resolve(pulse.get(pulse_key), pulse)
+            if isinstance(candidate, dict):
+                played = candidate
+                break
+        params = _pulse_params(played, _seconds_per_sample(played, pulse, *rate_nodes))
+        found.append(Defcal(gate=gate, qubits=list(refs), params=params or None))
+    return found
+
+
+def _extract_defcals(comp: dict, ref: str, resolve, root: dict) -> list[Defcal]:
+    """Pull defcals from a qubit's channels/operations."""
     defcals: list[Defcal] = []
     for chan_key in ("xy", "resonator", "z", "drive"):
-        chan = comp.get(chan_key)
-        chan = _resolve(root, chan)
+        chan = resolve(comp.get(chan_key), comp)
         if not isinstance(chan, dict):
             continue
         ops = chan.get("operations")
-        if not isinstance(ops, dict):
-            continue
-        for op_name, pulse in ops.items():
-            pulse = _resolve(root, pulse)
-            if not isinstance(pulse, dict):
-                continue
-            gate = _PULSE_GATE.get(op_name.lower())
-            if gate is None:
-                continue
-            params = _pulse_params(pulse, _seconds_per_sample(pulse, chan, comp, root))
-            defcals.append(Defcal(gate=gate, qubits=[ref], params=params or None))
+        if isinstance(ops, str):
+            ops = resolve(ops, chan)
+        defcals.extend(
+            _ops_defcals(ops, [ref], (chan, comp, root), resolve, recognized_only=True)
+        )
+    macros = comp.get("macros")
+    if isinstance(macros, str):
+        macros = resolve(macros, comp)
+    defcals.extend(
+        _ops_defcals(macros, [ref], (comp, root), resolve, recognized_only=True)
+    )
     return defcals
 
 
@@ -178,6 +376,7 @@ def from_quam_state(
     model: Optional[str] = None,
     captured_at: Optional[str] = None,
     snapshot_id: Optional[str] = None,
+    preserve_source: bool = False,
 ) -> OqCalDocument:
     """Convert a QUAM ``state.json`` tree to a :class:`OqCalDocument`.
 
@@ -185,8 +384,14 @@ def from_quam_state(
     is a valid result. ``device_id``, ``vendor``, ``model``, ``captured_at`` and
     ``snapshot_id`` are optional identity / provenance overrides: a supplied value
     OVERRIDES the source-derived value, an omitted one leaves current behavior.
+    ``preserve_source`` copies the whole tree into ``extensions["quam"]``. It is
+    off by default.
     """
     root = payload
+    parents = _parent_index(root)
+
+    def resolve(value: Any, container: Any) -> Any:
+        return _resolve(root, value, container, parents)
 
     # Locate the qubit container: an explicit "qubits" map, else any dict whose
     # values are qubit-like components.
@@ -215,64 +420,93 @@ def from_quam_state(
     )
 
     name_to_ref: dict[str, str] = {}
-    index_to_ref: dict[int, str] = {}
     ref_to_label: dict[str, str] = {}
     qubits: dict[str, QubitProperties] = {}
     defcals: list[Defcal] = []
+    gates: list[GateEntry] = []
 
     for i, (name, comp) in enumerate(ordered):
         ref = f"${i}"
         name_to_ref[name] = ref
         ref_to_label[ref] = name
-        cid = comp.get("id")
-        if isinstance(cid, int):
-            index_to_ref[cid] = ref
 
         qp = _extract_qubit(comp)
+        resonator = comp.get("resonator", comp.get("rr"))
+        resonator = resolve(resonator, comp)
+        if isinstance(resonator, dict):
+            matrix = _confusion_matrix(resonator.get("confusion_matrix"))
+            if matrix is not None:
+                qp.readout = Readout(confusion_matrix=matrix)
         if qp.model_dump(exclude_none=True):
             qubits[ref] = qp
-        defcals.extend(_extract_defcals(comp, ref, root, index_to_ref))
+        defcals.extend(_extract_defcals(comp, ref, resolve, root))
+        gates.extend(_gates_from_fidelity(comp.get("gate_fidelity"), [ref]))
 
-    # qubit_pairs -> two-qubit defcals (e.g. cz on a coupler)
+    # qubit_pairs -> two-qubit defcals. quam-builder keeps the gate on
+    # pair.macros; older trees keep a pulse on pair.coupler.operations.
     pairs = payload.get("qubit_pairs")
+    active_pair_names = payload.get("active_qubit_pair_names")
+    active_pairs = {
+        name for name in active_pair_names if isinstance(name, str)
+    } if isinstance(active_pair_names, list) else set()
+    enabled_pairs: list[list[str]] = []
+    pair_evidence: set[tuple[int, int]] = set()
     if isinstance(pairs, dict):
-        for _pname, pair in pairs.items():
+        for pname, pair in pairs.items():
             if not isinstance(pair, dict):
                 continue
-            ctrl = _resolve(root, pair.get("qubit_control"))
-            tgt = _resolve(root, pair.get("qubit_target"))
+            ctrl = resolve(pair.get("qubit_control"), pair)
+            tgt = resolve(pair.get("qubit_target"), pair)
             refs: list[str] = []
             for node in (ctrl, tgt):
                 if isinstance(node, dict):
-                    # find this node's name among the qubit container
                     for name, comp in ordered:
                         if comp is node:
                             refs.append(name_to_ref[name])
                             break
-            coupler = _resolve(root, pair.get("coupler"))
-            if isinstance(coupler, dict) and len(refs) == 2:
+            if len(refs) != 2:
+                continue
+            before = len(defcals)
+            coupler = resolve(pair.get("coupler"), pair)
+            if isinstance(coupler, dict):
                 ops = coupler.get("operations")
-                if isinstance(ops, dict):
-                    for op_name, pulse in ops.items():
-                        pulse = _resolve(root, pulse)
-                        if not isinstance(pulse, dict):
-                            continue
-                        gate = _PULSE_GATE.get(op_name.lower(), op_name.lower())
-                        defcals.append(
-                            Defcal(
-                                gate=gate,
-                                qubits=refs,
-                                params=_pulse_params(
-                                    pulse, _seconds_per_sample(pulse, coupler, root)
-                                )
-                                or None,
-                            )
+                if isinstance(ops, str):
+                    ops = resolve(ops, coupler)
+                defcals.extend(
+                    _ops_defcals(ops, refs, (coupler, root), resolve, recognized_only=False)
+                )
+            macros = pair.get("macros")
+            if isinstance(macros, str):
+                macros = resolve(macros, pair)
+            defcals.extend(
+                _ops_defcals(macros, refs, (pair, root), resolve, recognized_only=False)
+            )
+            if isinstance(macros, dict):
+                for op_name, macro in macros.items():
+                    macro = resolve(macro, macros)
+                    gates.extend(
+                        _gates_from_fidelity(
+                            macro.get("fidelity") if isinstance(macro, dict) else None,
+                            refs,
+                            default_gate=str(op_name),
                         )
+                    )
+                    gates.extend(
+                        _gates_from_fidelity(
+                            macro.get("gate_fidelity") if isinstance(macro, dict) else None,
+                            refs,
+                            default_gate=str(op_name),
+                        )
+                    )
+            gates.extend(_gates_from_fidelity(pair.get("gate_fidelity"), refs))
+            if len(defcals) > before or isinstance(macros, dict) or pname in active_pairs:
+                pair_evidence.add((int(refs[0][1:]), int(refs[1][1:])))
+            if pname in active_pairs:
+                enabled_pairs.append(list(refs))
 
     num_qubits = len(ordered)
 
-    # coupling_map from the two-qubit evidence actually extracted (2q defcals).
-    pair_evidence: set[tuple[int, int]] = set()
+    # coupling_map from the two-qubit evidence actually extracted.
     for dc in defcals:
         if len(dc.qubits) == 2:
             pair_evidence.add((int(dc.qubits[0][1:]), int(dc.qubits[1][1:])))
@@ -286,8 +520,24 @@ def from_quam_state(
     device = Device(id=dev_id, num_qubits=num_qubits)
     if ref_to_label:
         device.qubit_labels = ref_to_label
+    active_names = payload.get("active_qubit_names")
+    enabled: list[str] = []
+    if isinstance(active_names, list):
+        enabled = [name_to_ref[name] for name in active_names if name in name_to_ref]
+    # An offered pair is not valid unless both of its qubits are offered.
+    if enabled and enabled_pairs:
+        seen = set(enabled)
+        for pair in enabled_pairs:
+            for ref in pair:
+                if ref not in seen:
+                    enabled.append(ref)
+                    seen.add(ref)
+    if enabled:
+        device.enabled_qubits = enabled
     if pair_evidence:
         device.coupling_map = _coupling_map(pair_evidence)
+    if enabled_pairs:
+        device.enabled_qubit_pairs = enabled_pairs
 
     snapshot = Snapshot(source="quam-state", source_schema="quam-state.json")
 
@@ -304,13 +554,16 @@ def from_quam_state(
     )
 
     doc = OqCalDocument(
-        oq_cal=Header(version="0.1"),
+        oq_cal=Header(version="0.2"),
         device=device,
         snapshot=snapshot,
-        extensions={"quam": payload},
     )
+    if preserve_source:
+        doc.extensions = {"quam": payload}
     if qubits:
         doc.qubits = qubits
+    if gates:
+        doc.gates = gates
     if defcals:
         doc.defcals = defcals
     return doc

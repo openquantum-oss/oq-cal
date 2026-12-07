@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://openquantum.github.io/oq-cal/schema/oq-cal-0.1.schema.json",
+  "$id": "https://openquantum.github.io/oq-cal/schema/oq-cal-0.2.schema.json",
   "title": "oq-cal device calibration document",
-  "description": "A vendor-neutral JSON interchange format for QPU calibration and characterization data, version 0.1.",
+  "description": "A vendor-neutral JSON interchange format for QPU calibration and characterization data, version 0.2.",
   "type": "object",
   "required": ["oq-cal", "device", "snapshot"],
   "properties": {

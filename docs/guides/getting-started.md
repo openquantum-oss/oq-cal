@@ -5,8 +5,15 @@ it. The package name is `oq-cal` and the import path is `oq_cal`.
 
 ## Install
 
-Clone the repository and install the Python library in editable mode. The reference
-library lives under `python/`; run packaging commands from there.
+The released library is on PyPI:
+
+```bash
+pip install "oq-cal[cli]"
+oq-cal --version
+```
+
+To work on the repository, clone it and install the Python library in editable mode.
+The reference library lives under `python/`; run packaging commands from there.
 
 ```bash
 git clone https://github.com/openquantum-oss/oq-cal.git

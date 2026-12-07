@@ -1,7 +1,7 @@
 {
   "oq-cal": {
     "name": "oq-cal.device_calibration",
-    "version": "0.1"
+    "version": "0.2"
   },
   "device": {
     "id": "aws:iqm.garnet",

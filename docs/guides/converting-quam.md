@@ -17,10 +17,14 @@ qualibration-libs vocabulary without being brittle to it.
 | QUAM region | oq-cal destination |
 |---|---|
 | qubit nodes (coherence, frequency, anharmonicity) | `qubits[$n]` |
-| qubit channels / operations (pulse params) | `defcals[*]` |
-| qubit-pair couplers | `defcals[*]` on the pair |
+| qubit channels / operations (pulse params), including `#./` and `#../` references | `defcals[*]` |
+| qubit-pair `macros`, and older `coupler.operations` | `defcals[*]` on the pair, and `device.coupling_map` |
+| `gate_fidelity` on a qubit, pair, or macro | `gates[*].fidelity` |
+| `resonator.confusion_matrix` | `qubits[$n].readout.confusion_matrix` |
+| `active_qubit_names` | `device.enabled_qubits` |
+| `active_qubit_pair_names` | `device.enabled_qubit_pairs` (each pair's qubits are also added to `enabled_qubits`) |
 | native qubit names | `device.qubit_labels` |
-| the entire source tree | `extensions.quam` (verbatim) |
+| the entire source tree, only with `preserve_source` | `extensions.quam` (verbatim) |
 
 Pulse `length` is a sample count. The importer divides it by a sample rate in hertz
 found on the pulse, then the channel, then the component, then the tree root
@@ -39,10 +43,10 @@ tolerated rather than fatal, so a partially-populated tree still converts.
 
 ## Extensions preservation
 
-Because a QUAM tree carries far more than characterization (wiring, instrument settings,
-mixer and port configuration), the importer stores the **entire source tree verbatim**
-under `extensions.quam`. Conversion into oq-cal is lossless: anything the standardized
-sections do not capture is still present, untouched, in `extensions`.
+A QUAM tree carries wiring, instrument addresses, and mixer calibration. The importer
+does **not** copy that tree by default. Pass `preserve_source=True` (or
+`--opt preserve_source=true` on the CLI) to store the entire source under
+`extensions.quam`. Leave it off unless you need the verbatim control-stack state.
 
 !!! note "Characterization in, control stack preserved"
     oq-cal is a *characterization* interchange, not a hardware description language.
@@ -69,11 +73,12 @@ The device identity, with native qubit names preserved:
 }
 ```
 
-The resulting document carries `qubits`, a `defcals` array (per-qubit operations plus the
-coupler pair), and the complete source tree under `extensions.quam`:
+The resulting document carries `qubits` and a `defcals` array (per-qubit operations plus the
+coupler pair). It does not carry `extensions.quam` unless you opt in:
 
-```json
-"extensions": { "quam": { "__class__": "...", "qubits": { "...": "verbatim tree" } } }
+```bash
+oq-cal convert fixtures/sources/quam/synthetic_state.json \
+  --from quam-state --to oq-cal --opt preserve_source=true
 ```
 
 !!! tip "Supply a device id with `--opt`"
@@ -82,8 +87,8 @@ coupler pair), and the complete source tree under `extensions.quam`:
     importer.
 
 !!! note "Derived connectivity"
-    `device.coupling_map` is derived from the two-qubit evidence actually extracted from
-    the tree: the `qubit_pairs` whose couplers carry recognized operations. Each pair
+`device.coupling_map` is derived from the two-qubit evidence actually extracted from
+the tree: `qubit_pairs` whose `macros` or couplers carry recognized operations. Each pair
     emits **both** directions, sorted numerically by `(i, j)`; a tree with no recognized
     two-qubit evidence produces no `coupling_map`.
 
