@@ -3,6 +3,7 @@
 ## Unreleased
 
 - New optional `device.enabled_qubit_pairs`: the `coupling_map` pairs currently offered for two-qubit operations. It does for pairs what `enabled_qubits` does for qubits, so a pair can be disabled while both of its qubits stay enabled. Validation checks that every entry is in `coupling_map`.
+- New optional `native_gates` section: the device's native gate set, with nominal durations, declared per qubit type (single-qubit gates) and per pair of qubit types (two-qubit gates). It states what the device can run, separately from the measured values in `gates`. Validation checks unique type names, at most one type per qubit, and that pair types name declared types.
 
 ## 0.1.1
 

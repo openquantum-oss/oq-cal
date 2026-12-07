@@ -70,6 +70,10 @@ const GATE_ENTRY_ORDER = [
   "benchmarks",
 ];
 const DEFCAL_ORDER = ["gate", "qubits", "params"];
+const NATIVE_GATES_ORDER = ["qubit_types", "pair_types"];
+const QUBIT_TYPE_ORDER = ["type", "qubits", "gates"];
+const PAIR_TYPE_ORDER = ["types", "gates"];
+const NATIVE_GATE_ORDER = ["name", "duration"];
 const DOCUMENT_ORDER = [
   "oq-cal",
   "device",
@@ -77,6 +81,7 @@ const DOCUMENT_ORDER = [
   "aggregates",
   "qubits",
   "gates",
+  "native_gates",
   "defcals",
   "extensions",
 ];
@@ -181,6 +186,40 @@ function canonicalizeReadout(val: unknown): Json {
     confusion_matrix: "free",
     classifier: CLASSIFIER_ORDER,
   });
+}
+
+function canonicalizeNativeGateList(val: unknown): Json {
+  if (!Array.isArray(val)) return stripNulls(val);
+  return val.map((g) => {
+    if (!isPlainObject(g)) return stripNulls(g);
+    return ordered(g, NATIVE_GATE_ORDER, { duration: "datum" });
+  });
+}
+
+function canonicalizeNativeGates(val: unknown): Json {
+  if (!isPlainObject(val)) return stripNulls(val);
+  const out = ordered(val, NATIVE_GATES_ORDER);
+  if (Array.isArray(val.qubit_types)) {
+    out.qubit_types = val.qubit_types.map((t) => {
+      if (!isPlainObject(t)) return stripNulls(t);
+      const ot = ordered(t, QUBIT_TYPE_ORDER, { qubits: "free" });
+      if (t.gates !== undefined && t.gates !== null) {
+        ot.gates = canonicalizeNativeGateList(t.gates);
+      }
+      return ot;
+    });
+  }
+  if (Array.isArray(val.pair_types)) {
+    out.pair_types = val.pair_types.map((p) => {
+      if (!isPlainObject(p)) return stripNulls(p);
+      const op = ordered(p, PAIR_TYPE_ORDER, { types: "free" });
+      if (p.gates !== undefined && p.gates !== null) {
+        op.gates = canonicalizeNativeGateList(p.gates);
+      }
+      return op;
+    });
+  }
+  return out;
 }
 
 function canonicalizeBenchmark(val: unknown): Json {
@@ -300,6 +339,9 @@ function canonicalizeDocument(doc: OqCalDocument): Record<string, unknown> {
             return og;
           }),
         );
+        break;
+      case "native_gates":
+        put(key, canonicalizeNativeGates(v));
         break;
       case "defcals":
         put(

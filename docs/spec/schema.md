@@ -61,6 +61,10 @@ consult the raw schema for the exact constraints.
 | `benchmark` | object | `protocol` | A protocol-level result (e.g. RB) attached to a qubit, pair, or gate. |
 | `aggregates` | object | — | Device-level medians and averages. |
 | `gateEntry` | object | `name`, `qubits` | A characterized gate on specific qubits. |
+| `nativeGates` | object | `qubit_types` | Native gate set: `qubit_types` and optional `pair_types`. |
+| `qubitType` | object | `type`, `qubits`, `gates` | Qubits sharing the same native single-qubit gates. |
+| `pairType` | object | `types`, `gates` | Native two-qubit gates for pairs of two qubit types. |
+| `nativeGate` | object | `name` | A native gate and its optional nominal `duration`. |
 | `defcal` | object | `gate`, `qubits` | Per-gate pulse and control parameters. |
 
 For the full set of constraints (patterns, enums, `minimum`/`maximum` bounds, and the

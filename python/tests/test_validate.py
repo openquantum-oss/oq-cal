@@ -135,6 +135,101 @@ def test_enabled_qubit_pairs_round_trip_through_model(fixtures_dir):
     assert validate(doc) == []
 
 
+def _native_doc(native_gates):
+    return {
+        "oq-cal": {"name": "oq-cal.device_calibration", "version": "0.1"},
+        "device": {"id": "x", "num_qubits": 4},
+        "snapshot": {"source": "test"},
+        "native_gates": native_gates,
+    }
+
+
+def test_native_gates_single_type_is_valid():
+    data = _native_doc(
+        {
+            "qubit_types": [
+                {"type": "t", "qubits": ["$0", "$1"], "gates": [{"name": "x"}, {"name": "rz"}]}
+            ]
+        }
+    )
+    assert validate(data) == []
+
+
+def test_native_gates_duplicate_type_is_error():
+    data = _native_doc(
+        {
+            "qubit_types": [
+                {"type": "t", "qubits": ["$0"], "gates": [{"name": "x"}]},
+                {"type": "t", "qubits": ["$1"], "gates": [{"name": "x"}]},
+            ]
+        }
+    )
+    errs = _errors(validate(data))
+    assert [e.path for e in errs] == ["native_gates/qubit_types/1/type"]
+    assert "duplicate qubit type" in errs[0].message
+
+
+def test_native_gates_qubit_in_two_types_is_error():
+    data = _native_doc(
+        {
+            "qubit_types": [
+                {"type": "a", "qubits": ["$0", "$1"], "gates": [{"name": "x"}]},
+                {"type": "b", "qubits": ["$1"], "gates": [{"name": "x"}]},
+            ]
+        }
+    )
+    errs = _errors(validate(data))
+    assert [e.path for e in errs] == ["native_gates/qubit_types/1/qubits/0"]
+    assert "already belongs to type 'a'" in errs[0].message
+
+
+def test_native_gates_pair_type_unknown_type_is_error():
+    data = _native_doc(
+        {
+            "qubit_types": [{"type": "a", "qubits": ["$0"], "gates": [{"name": "x"}]}],
+            "pair_types": [{"types": ["a", "b"], "gates": [{"name": "cz"}]}],
+        }
+    )
+    errs = _errors(validate(data))
+    assert [e.path for e in errs] == ["native_gates/pair_types/0/types/1"]
+    assert "unknown qubit type 'b'" in errs[0].message
+
+
+def test_native_gates_qubit_ref_out_of_range():
+    data = _native_doc(
+        {"qubit_types": [{"type": "a", "qubits": ["$9"], "gates": [{"name": "x"}]}]}
+    )
+    errs = _errors(validate(data))
+    assert any(
+        e.path == "native_gates/qubit_types/0/qubits/0" and "out of range" in e.message
+        for e in errs
+    )
+
+
+def test_native_gates_duration_must_be_si():
+    data = _native_doc(
+        {
+            "qubit_types": [
+                {
+                    "type": "a",
+                    "qubits": ["$0"],
+                    "gates": [{"name": "x", "duration": {"value": 40, "unit": "ns"}}],
+                }
+            ]
+        }
+    )
+    assert _errors(validate(data))
+
+
+def test_native_gates_round_trip_through_model(fixtures_dir):
+    doc = OqCalDocument.model_validate_json(
+        (fixtures_dir / "oq-cal-docs" / "valid_native_gates.json").read_text()
+    )
+    assert [t.type for t in doc.native_gates.qubit_types] == ["flux-tunable", "fixed-frequency"]
+    assert doc.native_gates.pair_types[1].gates[0].name == "cr"
+    assert validate(doc) == []
+
+
 def test_std_error_with_asymmetric_is_error():
     data = {
         "oq-cal": {"name": "oq-cal.device_calibration", "version": "0.1"},

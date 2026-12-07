@@ -27,6 +27,7 @@ The top-level object has these members:
 | `aggregates` | no | Device-level aggregate metrics |
 | `qubits` | no | Per-qubit characterization, keyed by `$n` |
 | `gates` | no | Per-gate characterization |
+| `native_gates` | no | Native gate set, per qubit type and per qubit-type pair |
 | `defcals` | no | Per-gate pulse/control parameters |
 | `extensions` | no | Verbatim source payloads, keyed by source name |
 
@@ -60,6 +61,10 @@ preserved on round-trip. Producers SHOULD route non-standard source data to
   parameters.
 - **`gates`** characterizes specific gates on specific qubits: fidelity, error rate,
   duration, and benchmark results for, say, `cz` on `["$3", "$4"]`.
+- **`native_gates`** declares which gates the device offers natively, and their nominal
+  durations: single-qubit gates per qubit type, two-qubit gates per pair of qubit
+  types. Where `gates` says *how well* each gate performed, `native_gates` says *what*
+  the device can run.
 - **`defcals`** carries the pulse-level control parameters behind each calibrated
   gate: drive amplitude, duration, frequency, DRAG coefficient. It is the layer a
   pulse programmer or hardware team works at.
@@ -77,6 +82,7 @@ can emit `defcals` without `gates`, and `aggregates` without `qubits`.
 | `oq-cal`, `device`, `snapshot` | Which device, when, from where? | every document (required) | catalogs, provenance tracking, cache keys |
 | `aggregates` | How good is this device overall? | vendors that publish device medians only | dashboards, backend selection |
 | `qubits`, `gates` | How good is each qubit and each gate? | most cloud providers and lab stacks | transpilers, noise-aware compilation, per-qubit drift monitoring |
+| `native_gates` | Which gates can run on which qubits and pairs, and how long do they take? | lab control stacks; cloud providers | transpilers, circuit scheduling and duration estimates |
 | `qubits[*].readout.confusion_matrix`, `classifier` | How does readout misassign states? | lab control stacks; some cloud sources | measurement-error mitigation |
 | `defcals` | What drive parameters realize each gate? | control-stack systems | pulse-level programming, OpenQASM `defcal` generation |
 
@@ -174,7 +180,7 @@ as bare numbers.
 Qubits are addressed with OpenQASM physical-qubit notation: a string matching
 `^\$[0-9]+$`, a dollar sign followed by the zero-based integer index (`"$0"`,
 `"$1"`, …). Every qubit reference anywhere in the document (keys of `qubits`,
-`enabled_qubits`, `coupling_map`, `enabled_qubit_pairs`, `gates[*].qubits`, `defcals[*].qubits`) MUST use
+`enabled_qubits`, `coupling_map`, `enabled_qubit_pairs`, `gates[*].qubits`, `native_gates.qubit_types[*].qubits`, `defcals[*].qubits`) MUST use
 this form, and the integer MUST be less than `device.num_qubits` when that field is
 present.
 
@@ -369,6 +375,56 @@ A **benchmark** is a protocol-level result that is not itself a physical gate:
 never as `gates[*].name`. `fidelity` and `error` on a gate or benchmark follow the
 rule in §2: one is not derived from the other unless `metric` allows it.
 
+### 7.5 `native_gates`
+
+`native_gates` declares the gate set the device offers natively. Qubits are grouped
+into types (for example by qubit technology or design), and each type lists its
+single-qubit gates. Two-qubit gates are listed per pair of types. Devices typically
+have one to three types, so the section stays small regardless of qubit count. A device
+whose qubits all support the same gates declares a single type.
+
+```json
+"native_gates": {
+  "qubit_types": [
+    { "type": "flux-tunable",
+      "qubits": ["$0", "$1", "$2", "$3"],
+      "gates": [
+        { "name": "x",  "duration": { "value": 4.0e-08, "unit": "s" } },
+        { "name": "sx", "duration": { "value": 4.0e-08, "unit": "s" } },
+        { "name": "rz", "duration": { "value": 0, "unit": "s" } } ] }
+  ],
+  "pair_types": [
+    { "types": ["flux-tunable", "flux-tunable"],
+      "gates": [ { "name": "cz", "duration": { "value": 1.5e-07, "unit": "s" } } ] }
+  ]
+}
+```
+
+| Field | Req. | Notes |
+|---|:---:|---|
+| `qubit_types` | yes | Array of qubit types. |
+| `qubit_types[*].type` | yes | Type name, unique within the document. |
+| `qubit_types[*].qubits` | yes | Array of `$n` belonging to this type. A qubit belongs to at most one type. |
+| `qubit_types[*].gates` | yes | Array of native gates (below) supported by every qubit of this type. |
+| `pair_types` | no | Array of qubit-type pairs. |
+| `pair_types[*].types` | yes | Two type names from `qubit_types`. Order does not matter. |
+| `pair_types[*].gates` | yes | Array of native two-qubit gates (below). |
+
+A **native gate** is `{ "name": <string>, "duration": <datum> }`. `name` follows §9.
+`duration` is OPTIONAL, `unit: "s"`, and is the gate's nominal duration; a virtual gate
+such as `rz` has duration `0`.
+
+A `pair_types` entry applies to every `coupling_map` pair whose two qubits have the
+two listed types. `native_gates` does not define connectivity: which pairs exist comes
+from `device.coupling_map`, including the direction of directed gates. A pair whose
+type combination has no `pair_types` entry has no declared native two-qubit gate.
+
+`native_gates` is a declaration of capability. It is independent of `gates`, which
+carries measured values: a native gate need not have a `gates` entry (for example an
+unbenchmarked virtual `rz`), and a per-instance `gates[*].duration`, when present,
+takes precedence over the nominal duration for that instance. Whether a qubit or pair
+is currently offered is stated by `device.enabled_qubits` (§5.2), not here.
+
 ## 8. `defcals`
 
 An array mirroring OpenQASM's `defcal`: the pulse/control parameters that would
@@ -399,7 +455,7 @@ the `measure` defcal. Control-stack wiring that is not a pulse parameter stays i
 
 ## 9. Gate naming
 
-Gate names in `gates` and `defcals` SHOULD use the `stdgates.inc` vocabulary where a
+Gate names in `gates`, `native_gates` and `defcals` SHOULD use the `stdgates.inc` vocabulary where a
 standard name exists: `x`, `y`, `z`, `h`, `s`, `sx`, `rx`, `ry`, `rz`, `cx`, `cz`,
 `swap`, `ccx`, plus `measure` and `reset` for the corresponding operations. Converters
 SHOULD map vendor aliases onto standard names (e.g. `x90 → sx`, `cphase → cz`,
@@ -435,6 +491,8 @@ A conforming validator performs two layers:
      `< device.num_qubits` (§4);
    - every `device.enabled_qubit_pairs` entry appears in `device.coupling_map` when
      `coupling_map` is present (§5.2);
+   - in `native_gates`, type names are unique, a qubit belongs to at most one type, and
+     every `pair_types[*].types` entry names a declared type (§7.5);
    - confusion-matrix rows sum to ~1 (§7.3);
    - `std_error` does not co-occur with `err_minus`/`err_plus`, and the asymmetric
      pair is complete (§2);

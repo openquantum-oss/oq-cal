@@ -1,0 +1,39 @@
+{
+  "oq-cal": { "name": "oq-cal.device_calibration", "version": "0.1" },
+  "device": {
+    "id": "synthetic:acme.mixed-4",
+    "vendor": "Acme",
+    "model": "acme-mixed-4",
+    "num_qubits": 4,
+    "coupling_map": [["$0", "$1"], ["$1", "$0"], ["$1", "$2"], ["$2", "$3"]]
+  },
+  "snapshot": {
+    "captured_at": "2026-12-06T08:00:00+00:00",
+    "source": "synthetic",
+    "source_schema": "synthetic.native_gates/1"
+  },
+  "gates": [
+    { "name": "cz", "qubits": ["$0", "$1"], "fidelity": { "value": 0.993, "unit": "dimensionless", "metric": "average_gate_fidelity" }, "duration": { "value": 1.6e-07, "unit": "s" } }
+  ],
+  "native_gates": {
+    "qubit_types": [
+      { "type": "flux-tunable",
+        "qubits": ["$0", "$1"],
+        "gates": [
+          { "name": "x", "duration": { "value": 4.0e-08, "unit": "s" } },
+          { "name": "sx", "duration": { "value": 4.0e-08, "unit": "s" } },
+          { "name": "rz", "duration": { "value": 0, "unit": "s" } } ] },
+      { "type": "fixed-frequency",
+        "qubits": ["$2", "$3"],
+        "gates": [
+          { "name": "x", "duration": { "value": 3.2e-08, "unit": "s" } },
+          { "name": "rz" } ] }
+    ],
+    "pair_types": [
+      { "types": ["flux-tunable", "flux-tunable"],
+        "gates": [ { "name": "cz", "duration": { "value": 1.5e-07, "unit": "s" } } ] },
+      { "types": ["fixed-frequency", "flux-tunable"],
+        "gates": [ { "name": "cr", "duration": { "value": 3.0e-07, "unit": "s" } } ] }
+    ]
+  }
+}
